@@ -1,10 +1,12 @@
 {
-  "name": "neon-tangbu-prototype",
-  "version": "0.1.0",
+  "name": "chinatown-1965-tabletop",
+  "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js"
+    "dev": "node server/index.js",
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "express": "^4.19.2",
