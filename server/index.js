@@ -92,7 +92,8 @@ export function createAppServer({ port = Number(process.env.PORT) || 4288, host 
   };
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+const isPm2Main = Boolean(process.env.pm_exec_path) && path.resolve(process.env.pm_exec_path) === __filename;
+const isDirectRun = (process.argv[1] && path.resolve(process.argv[1]) === __filename) || isPm2Main;
 if (isDirectRun) {
   const instance = createAppServer();
   instance.start();
