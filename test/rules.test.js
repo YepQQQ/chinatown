@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { INITIAL_CASH, PLAYER_AVATARS, PLAYER_COLORS, PLAYER_PALETTE, SHOP_BY_ID, SHOP_TYPES } from "../shared/constants.js";
@@ -354,4 +357,39 @@ test("AI 用对方缺的牌换桥地，也会买下同类在营店铺补齐满�
   assert.equal(applyTrade(operating, purchase), null);
   assert.deepEqual(calculateIncomeRows(operating.game.placedShops).map(({ complete, income }) => [complete, income]),
     [[true, 5]]);
+});
+
+test("全套美术与音频资产均真实落盘且非空（防 404 回归）", () => {
+  const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+  const assertAssetExists = (assetUrl) => {
+    assert.ok(typeof assetUrl === "string" && assetUrl.startsWith("/"), `非法资源路径: ${assetUrl}`);
+    const filePath = path.join(publicDir, assetUrl.slice(1));
+    assert.ok(fs.existsSync(filePath), `缺少静态资源: ${assetUrl}`);
+    assert.ok(fs.statSync(filePath).size > 0, `静态资源为空文件: ${assetUrl}`);
+  };
+
+  for (const shop of SHOP_TYPES) {
+    assertAssetExists(shop.image);
+    assertAssetExists(shop.landmark);
+  }
+  const bigShopLandmarks = SHOP_TYPES.filter((s) => s.size >= 4).map((s) => s.landmark);
+  assert.equal(new Set(bigShopLandmarks).size, 9, "9 个 4–6 格行业必须各自拥有独立进化地标");
+
+  for (const avatar of PLAYER_AVATARS) {
+    assertAssetExists(avatar.portrait);
+  }
+
+  for (const coreAsset of [
+    "/assets/ac_v1/board_base_v5.webp",
+    "/assets/ac_v1/board_base_v4.webp",
+    "/assets/ac_v1/island_bg.webp",
+    "/assets/ac_v1/ui/cover_keyart.webp",
+    "/assets/ac_v1/ui/title_logo.webp",
+    "/assets/ac_v1/ui/lobby_courtyard_bg.webp",
+    "/assets/ac_v1/props/panda_host.webp",
+    "/assets/ac_v1/props/crown_badge.webp",
+    "/assets/audio/bgm_chinatown.mp3",
+  ]) {
+    assertAssetExists(coreAsset);
+  }
 });

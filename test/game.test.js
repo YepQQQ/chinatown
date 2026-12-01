@@ -233,6 +233,66 @@ test("HTTP static boundaries and live Socket.IO 3-player roundtrip", async () =>
   }
 });
 
+test("房主只能在等待室请离其他真人玩家并释放座位", { timeout: 10000 }, async (t) => {
+  const { createAppServer } = await import("../server/index.js");
+  const { io: ioClient } = await import("socket.io-client");
+  const srv = createAppServer({ port: 0, host: "127.0.0.1" });
+  await srv.start();
+  t.after(() => srv.stop());
+  const url = `http://127.0.0.1:${srv.server.address().port}`;
+  const connect = async () => {
+    const client = ioClient(url, { transports: ["websocket"], reconnection: false });
+    t.after(() => client.close());
+    await once(client, "connect");
+    return client;
+  };
+  const ack = (client, event, payload) => client.timeout(2000).emitWithAck(event, payload);
+  const [host, guest, observer, newcomer] = await Promise.all(Array.from({ length: 4 }, connect));
+
+  const created = await ack(host, "createRoom", { nickname: "房主" });
+  assert.ok(created.ok, created.error);
+  const { code } = created.room;
+  const joined = await ack(guest, "joinRoom", { code, nickname: "访客" });
+  const stayed = await ack(observer, "joinRoom", { code, nickname: "牌友" });
+  const filled = await ack(host, "addBotPlayer", { code });
+  assert.ok(joined.ok && stayed.ok && filled.ok);
+  assert.equal(filled.room.players.length, 4);
+
+  const kick = (client, targetPlayerId) => ack(client, "kickPlayer", { code, targetPlayerId });
+  assert.match((await kick(observer, joined.selfId)).error, /只有房主/);
+  assert.match((await kick(host, created.selfId)).error, /不能请离自己/);
+  assert.match((await kick(host, filled.room.players.find(({ isBot }) => isBot).id)).error, /真人玩家/);
+  assert.equal((await ack(newcomer, "joinRoom", { code })).ok, false);
+
+  const notice = once(guest, "roomKicked");
+  const roomUpdate = new Promise((resolve) => {
+    const onRoomState = (room) => {
+      if (room.players.some(({ id }) => id === joined.selfId)) return;
+      observer.off("roomState", onRoomState);
+      resolve(room);
+    };
+    observer.on("roomState", onRoomState);
+  });
+  const kicked = await kick(host, joined.selfId);
+  assert.ok(kicked.ok, kicked.error);
+  assert.deepEqual((await notice)[0], { code, reason: "你已被房主请离该牌桌。" });
+  assert.deepEqual(await roomUpdate, kicked.room);
+  assert.equal(kicked.room.players.length, 3);
+  assert.equal((await ack(guest, "syncRoom", { code })).ok, false);
+  const oldSeat = await ack(guest, "resumeRoom", { code, playerId: joined.selfId, token: joined.token });
+  assert.equal(oldSeat.ok, false);
+
+  const replacement = await ack(newcomer, "joinRoom", { code, nickname: "新牌友" });
+  assert.ok(replacement.ok, replacement.error);
+  assert.equal(replacement.room.players.length, 4);
+  assert.ok((await ack(host, "startGame", { code })).ok);
+  assert.match((await kick(host, replacement.selfId)).error, /只能在等待室/);
+  const synced = await ack(newcomer, "syncRoom", { code });
+  assert.ok(synced.ok, synced.error);
+  assert.equal(synced.game.phase, "building-draft");
+  assert.ok(synced.room.players.some(({ id }) => id === replacement.selfId));
+});
+
 test("联机换装、AI 加座移除及真人和 AI 还价闭环", { timeout: 10000 }, async (t) => {
   const { createAppServer } = await import("../server/index.js");
   const { io: ioClient } = await import("socket.io-client");

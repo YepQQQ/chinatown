@@ -12,6 +12,14 @@ const leafSvg = `<svg viewBox="0 0 24 24" aria-hidden="true">
 </svg>`;
 
 const reactions = new Map();
+const holdDelay = 360;
+const doubleClickDelay = 340;
+let lockedPlayerId = null;
+let lockedRoomCode = null;
+let highlightButton = null;
+let highlightName = null;
+let pendingInspection = null;
+let playerPress = null;
 
 function attachReaction(card, playerId) {
   card.querySelector(".player-reaction")?.remove();
@@ -54,9 +62,138 @@ export function showPlayerReaction(event) {
 }
 
 export function syncHighlightedPlayerCards() {
+  const lockedPlayer = lockedRoomCode === state.room?.code
+    ? state.room?.players.find((player) => player.id === lockedPlayerId)
+    : null;
+  if (!lockedPlayer && lockedPlayerId !== null) {
+    if (state.highlightedPlayerId === lockedPlayerId) state.highlightedPlayerId = null;
+    lockedPlayerId = null;
+    lockedRoomCode = null;
+  }
+  if (lockedPlayer) state.highlightedPlayerId = lockedPlayer.id;
   playersListEl.querySelectorAll(".player-card").forEach((btn) => {
     btn.classList.toggle("is-highlighted",
       state.highlightedPlayerId !== null && btn.dataset.playerId === String(state.highlightedPlayerId));
+  });
+  if (lockedPlayer && !highlightButton) {
+    const controls = document.querySelector("#boardViewport .board-controls");
+    if (!controls) return;
+    highlightButton = document.createElement("button");
+    highlightButton.type = "button";
+    highlightButton.className = "board-control board-territory-highlight";
+    highlightName = document.createElement("span");
+    const clear = document.createElement("span");
+    clear.textContent = "· 点此取消";
+    highlightButton.append(highlightName, clear);
+    highlightButton.addEventListener("click", () => setTerritoryLock(null));
+    controls.append(highlightButton);
+  }
+  if (highlightButton) {
+    highlightButton.hidden = !lockedPlayer;
+    if (lockedPlayer) {
+      highlightName.textContent = `已高亮：${lockedPlayer.name}的领地`;
+      highlightButton.style.setProperty("--territory-color", PLAYER_PALETTE[lockedPlayer.color]?.hex || "#b68756");
+    }
+  }
+}
+
+function setTerritoryLock(playerId) {
+  lockedPlayerId = lockedPlayerId === playerId ? null : playerId;
+  lockedRoomCode = lockedPlayerId === null ? null : state.room?.code;
+  state.highlightedPlayerId = lockedPlayerId;
+  syncHighlightedPlayerCards();
+}
+
+function cancelInspection() {
+  clearTimeout(pendingInspection?.timer);
+  pendingInspection = null;
+}
+
+function cancelPress() {
+  clearTimeout(playerPress?.timer);
+  playerPress = null;
+}
+
+function bindPlayerCard(btn, player, onInspectPlayer) {
+  const { id } = player;
+  let suppressClick = false;
+
+  const inspect = () => {
+    const current = state.room?.players.find((item) => item.id === id);
+    if (current) onInspectPlayer(current);
+  };
+  btn.addEventListener("click", (event) => {
+    if (event.detail === 0) {
+      cancelInspection();
+      inspect();
+      return;
+    }
+    if (suppressClick) {
+      suppressClick = false;
+      event.preventDefault();
+      return;
+    }
+    const roomCode = state.room?.code;
+    if (pendingInspection?.id === id && pendingInspection.roomCode === roomCode) {
+      cancelInspection();
+      setTerritoryLock(id);
+      return;
+    }
+    cancelInspection();
+    const phase = state.game?.phase;
+    pendingInspection = {
+      id, roomCode,
+      timer: setTimeout(() => {
+        pendingInspection = null;
+        if (state.screen === "game" && roomCode === state.room?.code && phase === state.game?.phase) inspect();
+      }, doubleClickDelay),
+    };
+  });
+
+  btn.addEventListener("pointerdown", (event) => {
+    cancelPress();
+    if (event.button !== 0 || !event.isPrimary) return;
+    suppressClick = false;
+    playerPress = {
+      btn, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      timer: setTimeout(() => {
+        if (!btn.isConnected) return;
+        suppressClick = true;
+        cancelInspection();
+        setTerritoryLock(id);
+      }, holdDelay),
+    };
+  });
+  const isCurrentPress = (event) => playerPress?.btn === btn && playerPress.pointerId === event.pointerId;
+  btn.addEventListener("pointermove", (event) => {
+    if (isCurrentPress(event) && Math.hypot(event.clientX - playerPress.x, event.clientY - playerPress.y) > 10) {
+      suppressClick = true;
+      cancelPress();
+    }
+  });
+  btn.addEventListener("pointerup", (event) => {
+    if (isCurrentPress(event)) cancelPress();
+  });
+  btn.addEventListener("pointercancel", (event) => {
+    if (isCurrentPress(event)) {
+      suppressClick = true;
+      cancelPress();
+    }
+  });
+  btn.addEventListener("contextmenu", (event) => event.preventDefault());
+  btn.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" && lockedPlayerId === null) {
+      state.highlightedPlayerId = id;
+      syncHighlightedPlayerCards();
+    }
+  });
+  btn.addEventListener("pointerleave", (event) => {
+    if (isCurrentPress(event)) cancelPress();
+    if (event.pointerType === "mouse" && lockedPlayerId === null && state.highlightedPlayerId === id &&
+        document.querySelector("#infoModal")?.getAttribute("aria-hidden") === "true") {
+      state.highlightedPlayerId = null;
+      syncHighlightedPlayerCards();
+    }
   });
 }
 
@@ -83,6 +220,7 @@ export function renderPlayersRail({ onInspectPlayer }) {
     yearLeafTrackEl.setAttribute("aria-label", `第 ${round} 年，共 6 年`);
   }
 
+  cancelPress();
   playersListEl.innerHTML = "";
   players.forEach((player, index) => {
     const isSelf = player.id === state.playerId;
@@ -97,7 +235,6 @@ export function renderPlayersRail({ onInspectPlayer }) {
     btn.style.setProperty("--p-color", PLAYER_PALETTE[player.color]?.hex || "#b68756");
     if (isSelf) btn.classList.add("is-self");
     if (player.connected === false) btn.classList.add("is-offline");
-    if (state.highlightedPlayerId === player.id) btn.classList.add("is-highlighted");
 
     const portraitUrl = getPortraitForPlayer(player, index);
     const selfSuffix = isSelf ? "·我" : "";
@@ -137,21 +274,9 @@ export function renderPlayersRail({ onInspectPlayer }) {
       btn.appendChild(status);
     }
 
-    btn.addEventListener("click", () => onInspectPlayer(state.room.players.find(({ id }) => id === player.id) || player));
-    btn.addEventListener("pointerenter", (e) => {
-      if (e.pointerType !== "mouse") return;
-      state.highlightedPlayerId = player.id;
-      syncHighlightedPlayerCards();
-    });
-    btn.addEventListener("pointerleave", (e) => {
-      if (e.pointerType !== "mouse") return;
-      if (document.querySelector("#infoModal")?.getAttribute("aria-hidden") === "true"
-          && state.highlightedPlayerId === player.id) {
-        state.highlightedPlayerId = null;
-        syncHighlightedPlayerCards();
-      }
-    });
+    bindPlayerCard(btn, player, onInspectPlayer);
     playersListEl.appendChild(btn);
   });
   players.forEach((player, index) => attachReaction(playersListEl.children[index], player.id));
+  syncHighlightedPlayerCards();
 }

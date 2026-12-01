@@ -13,6 +13,10 @@ motionPreference?.addEventListener?.("change", (event) => {
 const waveAnims = new Map();
 const payoutLots = new Map();
 const shakeAnims = new Map();
+const celebrationAnims = new Map();
+const celebrationColors = ["#FFF0AD", "#E9B345", "#F4CC6E", "#CE8936", "#FFDFA0"];
+const celebrationDuration = 520;
+let confetti = [];
 let ripples = [];
 let sparkles = [];
 let ambientParticles = [];
@@ -165,6 +169,66 @@ function drawFourPointStar(ctx, x, y, radius) {
   ctx.stroke();
 }
 
+export function startChainCelebration(chain, origin, now) {
+  if (reducedMotion) return;
+  celebrationAnims.set(chain.heroId, { ids: chain.ids, start: now });
+  for (let i = 0; i < 32; i += 1) {
+    const angle = (i / 32) * Math.PI * 2 + Math.random() * .2;
+    const speed = 65 + Math.random() * 125;
+    confetti.push({
+      ...origin, start: now, life: 580 + Math.random() * 350,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 78,
+      spin: (Math.random() - .5) * 13, angle, star: i % 5 === 0,
+      size: 3 + Math.random() * 3, color: celebrationColors[i % celebrationColors.length],
+    });
+  }
+}
+
+export function chainCelebrationScale(chain, now) {
+  if (reducedMotion || !chain) return 1;
+  const animation = celebrationAnims.get(chain.heroId);
+  if (!animation || animation.ids.length !== chain.ids.length ||
+      !animation.ids.every((id, index) => id === chain.ids[index])) return 1;
+  const elapsed = Math.max(0, now - animation.start);
+  const progress = elapsed / celebrationDuration;
+  if (progress >= 1) return 1;
+  const smooth = (t) => t * t * (3 - 2 * t);
+  return progress < .46
+    ? .65 + .47 * smooth(progress / .46)
+    : 1.12 - .12 * smooth((progress - .46) / .54);
+}
+
+export function clearChainCelebrations() {
+  celebrationAnims.clear();
+  confetti = [];
+}
+
+function drawCelebrationConfetti(ctx, now) {
+  if (reducedMotion) {
+    clearChainCelebrations();
+    return;
+  }
+  for (const [id, animation] of celebrationAnims) {
+    if (now - animation.start >= celebrationDuration) celebrationAnims.delete(id);
+  }
+  confetti = confetti.filter((piece) => now - piece.start < piece.life);
+  for (const piece of confetti) {
+    const age = Math.max(0, now - piece.start) / 1000;
+    const progress = age * 1000 / piece.life;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (1 - progress) * 2.7);
+    ctx.translate(piece.x + age * piece.vx, piece.y + age * piece.vy + 220 * age * age);
+    ctx.rotate(piece.angle + age * piece.spin);
+    if (piece.star) {
+      drawFourPointStar(ctx, 0, 0, piece.size * 1.65);
+    } else {
+      ctx.scale(.38 + .62 * Math.abs(Math.cos(piece.angle + age * 15)), 1);
+      paintRoundRect(ctx, -piece.size / 2, -piece.size, piece.size, piece.size * 2, 1, piece.color);
+    }
+    ctx.restore();
+  }
+}
+
 const yearLightStops = [
   [[0, "rgba(255,234,171,.075)"], [.65, "rgba(255,234,171,0)"]],
   [[0, "rgba(244,163,64,.06)"], [1, "rgba(244,163,64,.018)"]],
@@ -214,7 +278,7 @@ function drawLantern(c, x, y, size = 1) {
   c.fillRect(x - size, y + size * 5, size * 2, size * 3);
 }
 
-function drawChainFestoonGarlands(ctx, loadImage, chains, now) {
+function drawChainFestoonGarlands(ctx, loadImage, chains, now, opacityForChain) {
   const sway = reducedMotion ? 0 : Math.sin(now * .0042) * 1.6;
   ctx.save();
   ctx.lineCap = "round";
@@ -222,6 +286,7 @@ function drawChainFestoonGarlands(ctx, loadImage, chains, now) {
     if (chain.ids.length < 2) continue;
     const sprite = loadImage(SHOP_BY_ID[chain.shopId]?.image);
     if (!sprite?.naturalWidth) continue;
+    ctx.globalAlpha = opacityForChain(chain);
     const eaveOffset = (chain.ids.length >= 4 ? TILE_W * .96 : ROW_SHOP_WIDTH) *
       (sprite.naturalHeight / sprite.naturalWidth) * .46;
     for (const id of chain.ids) {
@@ -472,11 +537,12 @@ export function drawPayoutHighlights(ctx, now, phase) {
     const lot = lotMeta[id];
     ctx.save();
     ctx.globalAlpha = reducedMotion ? .55 * (1 - progress) : .85 * Math.sin(Math.PI * progress);
-    ctx.shadowColor = "#FFC94B";
-    ctx.shadowBlur = 13;
+    rrOn(ctx, lot.x + 2, lot.y + 2, lot.w - 4, lot.h - 4, 8);
+    ctx.strokeStyle = "rgba(255,201,75,.22)";
+    ctx.lineWidth = 12;
+    ctx.stroke();
     ctx.strokeStyle = "#FFE298";
     ctx.lineWidth = 3;
-    rrOn(ctx, lot.x + 2, lot.y + 2, lot.w - 4, lot.h - 4, 8);
     ctx.stroke();
     ctx.restore();
   }
@@ -534,6 +600,7 @@ export function drawShopParticles(ctx, now, activeChains) {
 }
 
 export function drawFeedback(ctx, now, phase) {
+  drawCelebrationConfetti(ctx, now);
   sparkles = sparkles.filter((sp) => now - sp.start < sp.life);
   for (const sp of sparkles) {
     if (now < sp.start) continue;

@@ -16,19 +16,21 @@ export function connectSocket(handlers = {}) {
   });
 
   let connectedBefore = false;
-  socket.on("disconnect", () => handlers.onConnectionStatus?.("连接已断开，正在重新连接…"));
-  socket.on("connect_error", () => handlers.onConnectionStatus?.("暂时无法连接服务器，正在重试…"));
+  const showReconnecting = () => handlers.onConnectionStatus?.("网络波动，正在自动重连…");
+  socket.on("disconnect", showReconnecting);
+  socket.on("connect_error", showReconnecting);
   socket.on("connect", async () => {
+    const connectionId = socket.id;
     const reconnecting = connectedBefore;
     connectedBefore = true;
-    if (reconnecting) handlers.onConnectionStatus?.("连接已恢复，正在同步牌桌…");
-    await handlers.onConnect?.();
-    if (socket.connected) {
+    const synced = await handlers.onConnect?.();
+    if (socket.id === connectionId) {
       handlers.onConnectionStatus?.(null);
-      if (reconnecting) handlers.onReconnected?.();
+      if (reconnecting && synced) handlers.onReconnected?.();
     }
   });
   socket.on("roomState", (room) => handlers.onRoomState?.(room));
+  socket.on("roomKicked", (payload) => handlers.onRoomKicked?.(payload));
   socket.on("gameStarted", (payload) => handlers.onGameStarted?.(payload));
   socket.on("gameState", (payload) => handlers.onGameState?.(payload));
   socket.on("tradeProposal", (proposal) => handlers.onTradeProposal?.(proposal));

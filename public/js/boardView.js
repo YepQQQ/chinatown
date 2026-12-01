@@ -1,8 +1,8 @@
 import { playSfx, triggerHaptic } from "./audio.js";
 export { playSfx };
 import { DISTRICTS, LOT_NEIGHBORS, PLAYER_PALETTE, SHOP_BY_ID } from "/shared/constants.js";
-import { getIncomeForBusinessSize, getShopComponentIds, partitionShopComponent } from "/shared/rules.js";
-import { getOwnedLotMap, state } from "./state.js";
+import { formatMoney, getIncomeForBusinessSize, getShopComponentIds, partitionShopComponent } from "/shared/rules.js";
+import { getOwnedLotMap, isTestMode, state } from "./state.js";
 import {
   TILE_W, TILE_H, GAP_X, GAP_Y, PAD_TOP, TILE_LIP, WORLD_W, WORLD_H, FIT_W, FIT_H, FIT_CY, ROW_SHOP_WIDTH, DISTRICT_SLOT, lotMeta, centers, districtRects, districtSignRects, orderedLots, chainIncome, buildActiveChains
 } from "./board/boardGeometry.js";
@@ -10,6 +10,7 @@ import {
   clamp, reducedMotion, rrOn, paintRoundRect, ellipse, spawnSparkles, triggerChainWave, waveAnims, shakeAnims, yearLightMix, updateYearLight, drawYearLight, drawChainFestoonGarlands, drawPaifangLanterns, drawPondKoiAndRipples, drawButterflies, drawBirds, drawStoneLanternGlows, drawMeadowBreeze,
   drawPlacementRipples, drawPayoutHighlights, drawShopParticles, drawFeedback, drawPayoutCoins,
   addRipple, showPlacementLabel, playIncomePayoutFx as playPayout,
+  startChainCelebration, chainCelebrationScale, clearChainCelebrations,
 } from "./board/boardEffects.js";
 
 const LOT_FONT = '700 29px "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif';
@@ -20,6 +21,17 @@ const ISLAND_SRC = "/assets/ac_v1/island_bg.webp";
 const BOARD_FEATHER = 24;
 const SHOP_ANCHOR = .92;
 const LANDMARK_ANCHOR = .94;
+const LANDMARK_NAMES = {
+  clothing: "锦绣百货大楼",
+  florist: "玻璃花房大堂",
+  jewelry: "金钻宝阁",
+  laundry: "蒸汽大洗衣房",
+  pawn: "朱红大当铺",
+  dimsum: "御膳大茶楼",
+  antique: "紫檀珍宝阁",
+  factory: "红砖大工坊",
+  restaurant: "皇家大酒楼",
+};
 
 const DRAFT_PALETTES = {
   cyan: { hex: "#2FB88A", edge: "#1E8F63", deep: "#17684A", link: "#68AF91", soft: "#E4F7EC", starOwn: "#92DFC0", glow: "rgba(42, 168, 118, .26)", glowHover: "rgba(42, 168, 118, .46)", shadow: "rgba(30, 116, 77, .28)", family: "green" },
@@ -58,23 +70,22 @@ let dpr = 2;
 
 let staticCanvas = null;
 let collapsedDock = null;
+let pandaTip = null;
+let overviewButton = null;
+let celebrationRail = null;
 
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 1;
-const cam = { x: WORLD_W / 2, y: FIT_CY, zoom: 1 };
-const target = { x: WORLD_W / 2, y: FIT_CY, zoom: 1 };
-const vel = { x: 0, y: 0 };
+const overviewCamera = { x: WORLD_W / 2, y: FIT_CY, zoom: 1 };
+const cam = { ...overviewCamera };
 let camImpactY = 0;
 let frameInvX = 1;
+let boardProjection = null;
 
 let drag = null;
-let pinch = null;
 let hoveredLotId = null;
 let hoveredDistrictSignId = null;
 let externalDragShopId = null;
 let externalDragLotId = null;
 let locateTimer = null;
-let lastTouchTap = null;
 let rafId = 0;
 let lastFrame = performance.now();
 let lastZoomPct = 100;
@@ -84,7 +95,8 @@ const dropAnims = new Map();
 let dealCards = [];
 let shopCards = [];
 let revealBursts = [];
-let prevPlacedKeys = new Set();
+let placementSnapshot = null;
+let disconnectedGame;
 
 // Image cache
 const imgCache = new Map();
@@ -137,17 +149,21 @@ function visibleRect(element) {
 function getSafeBoardRect() {
   const viewport = viewportEl?.getBoundingClientRect();
   const dock = visibleRect(collapsedDock);
-  const topInset = 4;
+  // On narrow stages, short-distance touch adjustment can otherwise select the panda over a wood sign.
+  const narrowStageInset = viewW <= 260 ? 50 : 4;
+  const tip = pandaTip && !pandaTip.inert ? visibleRect(pandaTip) : null;
+  const tipInset = tip && viewport ? tip.bottom - viewport.top + 8 : 0;
+  const topInset = Math.min(Math.max(narrowStageInset, tipInset), viewH / 2);
   let dockOverlap = 0;
   if (viewport && dock && dock.left < viewport.right && dock.right > viewport.left) {
     dockOverlap = Math.max(0, Math.min(viewport.bottom, dock.bottom) - Math.max(viewport.top, dock.top));
   }
   const botInset = dockOverlap + 4;
-  const available = Math.max(0, viewH - topInset - botInset);
+  const available = Math.max(1, viewH - topInset - botInset);
   return {
     safeCenterX: viewW / 2,
     safeCenterY: topInset + available / 2,
-    safeH: Math.max(180, available),
+    safeH: available,
   };
 }
 
@@ -159,41 +175,38 @@ function getFitScales(safe = getSafeBoardRect()) {
   return { sx, sy, invX: sy / sx };
 }
 
-function baseScale(safe = getSafeBoardRect()) {
-  return getFitScales(safe).sy;
+function districtCamera(safe, { sx, sy }) {
+  const id = state.zoomedDistrictId;
+  const rect = districtRects[id];
+  if (!rect) return overviewCamera;
+  const top = districtSignRects[id].y;
+  const height = rect.y + rect.h - top;
+  return {
+    x: rect.x + rect.w / 2,
+    y: top + height / 2,
+    zoom: .82 * Math.min(viewW / (rect.w * sx), safe.safeH / (height * sy)),
+  };
 }
 
-function clampCamPos(cx, cy, zoom, safe = getSafeBoardRect()) {
-  if (zoom <= MIN_ZOOM + 0.015) {
-    return { x: WORLD_W / 2, y: FIT_CY };
-  }
+function getBoardProjection() {
+  if (boardProjection) return boardProjection;
+  const safe = getSafeBoardRect();
   const { sx, sy } = getFitScales(safe);
-  const scaleX = sx * zoom;
-  const scaleY = sy * zoom;
-  const maxOffsetX = Math.max(0, (FIT_W - viewW / scaleX) / 2);
-  const maxOffsetY = Math.max(0, (FIT_H - safe.safeH / scaleY) / 2);
-  return {
-    x: clamp(cx, WORLD_W / 2 - maxOffsetX, WORLD_W / 2 + maxOffsetX),
-    y: clamp(cy, FIT_CY - maxOffsetY, FIT_CY + maxOffsetY),
-  };
+  return projectBoard(safe, sx * cam.zoom, sy * cam.zoom);
+}
+
+function projectBoard(safe, sx, sy) {
+  return { x: safe.safeCenterX - cam.x * sx, y: safe.safeCenterY + camImpactY - cam.y * sy, sx, sy };
 }
 
 function worldToScreen(wx, wy) {
-  const safe = getSafeBoardRect();
-  const { sx, sy } = getFitScales(safe);
-  return {
-    x: safe.safeCenterX + (wx - cam.x) * sx * cam.zoom,
-    y: safe.safeCenterY + camImpactY + (wy - cam.y) * sy * cam.zoom,
-  };
+  const { x, y, sx, sy } = getBoardProjection();
+  return { x: x + wx * sx, y: y + wy * sy };
 }
 
 function screenToWorld(sxPos, syPos) {
-  const safe = getSafeBoardRect();
-  const { sx, sy } = getFitScales(safe);
-  return {
-    x: (sxPos - safe.safeCenterX) / (sx * cam.zoom) + cam.x,
-    y: (syPos - safe.safeCenterY - camImpactY) / (sy * cam.zoom) + cam.y,
-  };
+  const { x, y, sx, sy } = getBoardProjection();
+  return { x: (sxPos - x) / sx, y: (syPos - y) / sy };
 }
 
 function clientToStage(clientX, clientY) {
@@ -263,12 +276,17 @@ function drawDraftAdjacencyStar(x, y, radius, own, draftTheme) {
   ctx.stroke();
 }
 
-function drawMergedChainFoundations(chains, ownedMap) {
+function shopOpacity(ownerId) {
+  return state.highlightedPlayerId && ownerId !== state.highlightedPlayerId ? .48 : 1;
+}
+
+function drawMergedChainFoundations(chains, ownedMap, placedShops) {
   for (const chain of chains) {
     if (chain.ids.length < 2) continue;
     const owner = ownedMap.get(chain.ids[0]);
     const palette = PLAYER_PALETTE[owner?.color];
     const color = palette?.hex || "#9B7854";
+    const alpha = shopOpacity(placedShops[chain.heroId]?.ownerId);
     ctx.save();
     ctx.beginPath();
     for (const id of chain.ids) {
@@ -281,15 +299,15 @@ function drawMergedChainFoundations(chains, ownedMap) {
         ctx.rect(m.x + 1, m.y + TILE_H - 1, TILE_W - 2, GAP_Y + 2);
       }
     }
-    ctx.globalAlpha = .56;
+    ctx.globalAlpha = .56 * alpha;
     ctx.fillStyle = "#FFFDF6";
     ctx.fill();
     if (palette) {
-      ctx.globalAlpha = .11;
+      ctx.globalAlpha = .11 * alpha;
       ctx.fillStyle = color;
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.save();
@@ -578,7 +596,7 @@ function drawSprite(src, cx, baseY, width, alpha = 1, sx = 1, sy = 1, anchor = 0
   const rw = width;
   const rh = width * (im.naturalHeight / im.naturalWidth);
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha *= alpha;
   ctx.translate(cx, baseY);
   ctx.scale(sx * frameInvX, sy);
   ctx.drawImage(im, -rw / 2, -rh * anchor, rw, rh);
@@ -606,8 +624,8 @@ function drawDistrictSigns() {
   ctx.textBaseline = "middle";
   for (const d of DISTRICTS) {
     const r = districtSignRects[d.id];
-    const focused = false;
-    const active = false;
+    const focused = state.zoomedDistrictId === d.id;
+    const active = focused || hoveredDistrictSignId === d.id;
     paintRoundRect(ctx, r.x, r.y + 3, r.w, r.h, 5, "#7D532D");
     paintRoundRect(ctx, r.x, r.y, r.w, r.h, 5, active ? "#FFF3C8" : "#FFF8E6");
     ctx.strokeStyle = active ? "#C78A28" : "#9E6E3E";
@@ -953,36 +971,11 @@ function drawFrame(now) {
   const dt = Math.min(0.05, Math.max(0.004, (now - lastFrame) / 1000));
   lastFrame = now;
 
-  // Smooth exponential momentum on release
-  if (!drag && (Math.abs(vel.x) > 0.25 || Math.abs(vel.y) > 0.25)) {
-    target.x -= vel.x * dt;
-    target.y -= vel.y * dt;
-    const decay = Math.pow(0.035, dt);
-    vel.x *= decay;
-    vel.y *= decay;
-    const clamped = clampCamPos(target.x, target.y, target.zoom, safe);
-    if (clamped.x !== target.x) vel.x = 0;
-    if (clamped.y !== target.y) vel.y = 0;
-    target.x = clamped.x;
-    target.y = clamped.y;
-  }
-
-  const clampedTarget = clampCamPos(target.x, target.y, target.zoom, safe);
-  target.x = clampedTarget.x;
-  target.y = clampedTarget.y;
-
-  // 1:1 ZERO-LAG finger tracking while dragging; damped spring when released/zooming
-  if (drag?.moved) {
-    cam.x = target.x;
-    cam.y = target.y;
-    cam.zoom += (target.zoom - cam.zoom) * (1 - Math.exp(-24 * dt));
-  } else {
-    const posK = 1 - Math.exp(-16 * dt);
-    const zoomK = 1 - Math.exp(-18 * dt);
-    cam.x += (target.x - cam.x) * posK;
-    cam.y += (target.y - cam.y) * posK;
-    cam.zoom += (target.zoom - cam.zoom) * zoomK;
-  }
+  const target = districtCamera(safe, fit);
+  const cameraEase = reducedMotion ? 1 : 1 - Math.exp(-15 * dt);
+  cam.x += (target.x - cam.x) * cameraEase;
+  cam.y += (target.y - cam.y) * cameraEase;
+  cam.zoom += (target.zoom - cam.zoom) * cameraEase;
 
   if (Math.abs(camImpactY) > 0.05) {
     camImpactY *= Math.pow(0.001, dt);
@@ -1016,10 +1009,10 @@ function drawFrame(now) {
 
   const scaleX = fit.sx * cam.zoom;
   const scaleY = fit.sy * cam.zoom;
+  boardProjection = projectBoard(safe, scaleX, scaleY);
   ctx.save();
-  ctx.translate(safe.safeCenterX, safe.safeCenterY + camImpactY);
+  ctx.translate(boardProjection.x, boardProjection.y);
   ctx.scale(scaleX, scaleY);
-  ctx.translate(-cam.x, -cam.y);
 
   ctx.drawImage(staticCanvas, 0, 0, WORLD_W, WORLD_H);
   if (!reducedMotion) {
@@ -1121,7 +1114,10 @@ function drawFrame(now) {
         ctx.restore();
       }
     } else if (isSingleShop) {
+      ctx.save();
+      ctx.globalAlpha = shopOpacity(shop.ownerId);
       drawSingleShopBase(x + 1.5, y + 1.5, palette);
+      ctx.restore();
     }
 
     if (owner && !shop) {
@@ -1292,7 +1288,7 @@ function drawFrame(now) {
   // 5. Expanding placement & upgrade ripples
   drawPlacementRipples(ctx, now);
 
-  drawMergedChainFoundations(activeChains, ownedMap);
+  drawMergedChainFoundations(activeChains, ownedMap, placedShops);
 
   // Draw shop sprites back to front.
   for (const m of orderedLots) {
@@ -1307,7 +1303,7 @@ function drawFrame(now) {
 
     const anim = dropAnims.get(m.id);
     if (anim) {
-      const u = (now - anim.start) / 380;
+      const u = reducedMotion ? 1 : (now - anim.start) / 380;
       if (u >= 1) {
         dropAnims.delete(m.id);
       } else if (u < 0.36) {
@@ -1326,8 +1322,8 @@ function drawFrame(now) {
 
     // Staggered BFS cascade jump when a neighbor upgrades the chain!
     const wave = waveAnims.get(m.id);
-    if (wave && now >= wave.start) {
-      const u = (now - wave.start) / 360;
+    if (wave && (reducedMotion || now >= wave.start)) {
+      const u = reducedMotion ? 1 : (now - wave.start) / 360;
       if (u >= 1) {
         waveAnims.delete(m.id);
       } else {
@@ -1342,6 +1338,7 @@ function drawFrame(now) {
     const hoverLift = hoverId === m.id ? -3.5 : 0;
     const landmark = chain?.hasLandmark && loadImage(info.landmark);
     if (!landmark?.naturalWidth || !chain.coreIds.has(m.id)) {
+      const scale = chainCelebrationScale(chain, now);
       const isSingle = chain?.ids.length === 1;
       const sprite = isSingle && loadImage(info.image);
       const singleShopHeight = TILE_H - TILE_LIP - SINGLE_SHOP_BAND_H - 5;
@@ -1351,12 +1348,16 @@ function drawFrame(now) {
           : chain.heroId === m.id ? 1.02 : .94)
           : ROW_SHOP_WIDTH * .94;
       const spriteBaseY = isSingle ? m.y + TILE_H - TILE_LIP - SINGLE_SHOP_BAND_H - 2 : baseY;
+      ctx.save();
+      ctx.globalAlpha = shopOpacity(shop.ownerId);
       ellipse(ctx, cx, spriteBaseY - 2, width * .38, isSingle ? 3 : 6.5, "rgba(56,40,22,.20)");
       if (yearLightMix[2] > .002) {
         ellipse(ctx, cx, spriteBaseY - 2, width * .38, isSingle ? 3 : 6.5,
           `rgba(163,81,40,${.16 * yearLightMix[2]})`);
       }
-      drawSprite(info.image, cx, spriteBaseY + liftY + hoverLift, width, 1, sx, sy, isSingle ? 1 : SHOP_ANCHOR);
+      drawSprite(info.image, cx, spriteBaseY + liftY + hoverLift, width, 1,
+        sx * scale, sy * scale, isSingle ? 1 : SHOP_ANCHOR);
+      ctx.restore();
     } else if (chain.heroId === m.id) {
       chain.landmarkMotion = { liftY, hoverLift, sx, sy };
     }
@@ -1378,10 +1379,13 @@ function drawFrame(now) {
     const baseY = drawnH < coreH
       ? Math.min(chain.coreMaxY - 4, chain.coreMinY + (coreH - drawnH) / 2 + drawnH * LANDMARK_ANCHOR)
       : chain.landmarkBaseY;
+    const scale = chainCelebrationScale(chain, now);
+    ctx.save();
+    ctx.globalAlpha = shopOpacity(placedShops[chain.heroId]?.ownerId);
     drawLandmarkFootprint(chain.landmarkX, baseY, landmarkWidth);
     if (chain.full) {
       ctx.save();
-      ctx.globalAlpha = reducedMotion ? .14 : .14 + .07 * Math.sin(now * .003);
+      ctx.globalAlpha *= reducedMotion ? .14 : .14 + .07 * Math.sin(now * .003);
       const glow = ctx.createRadialGradient(chain.landmarkX, baseY - drawnH * .5, 2,
         chain.landmarkX, baseY - drawnH * .5, landmarkWidth * .7);
       glow.addColorStop(0, "#FFE9A2");
@@ -1392,11 +1396,13 @@ function drawFrame(now) {
       ctx.restore();
     }
     drawSprite(info.landmark, chain.landmarkX, baseY + liftY + hoverLift,
-      landmarkWidth, fading ? .42 : 1, sx, sy, LANDMARK_ANCHOR);
+      landmarkWidth, fading ? .42 : 1, sx * scale, sy * scale, LANDMARK_ANCHOR);
+    ctx.restore();
     chain.landmarkMotion = null;
   }
 
-  drawChainFestoonGarlands(ctx, loadImage, activeChains, now);
+  drawChainFestoonGarlands(ctx, loadImage, activeChains, now,
+    (chain) => shopOpacity(placedShops[chain.heroId]?.ownerId));
 
   if (hoverPreview) {
     const m = lotMeta[previewId];
@@ -1446,9 +1452,13 @@ function drawFrame(now) {
   for (const chain of activeChains) {
     const owner = ownedMap.get(chain.ids[0]);
     const palette = PLAYER_PALETTE[owner?.color];
+    const alpha = shopOpacity(placedShops[chain.heroId]?.ownerId);
     if (chain.ids.length === 1) {
       const m = lotMeta[chain.ids[0]];
+      ctx.save();
+      ctx.globalAlpha = alpha;
       if (m) drawSingleShopBand(m.x + 1.5, m.y + 1.5, m.id, SHOP_BY_ID[chain.shopId]?.name || chain.name, chain.maxSize, palette);
+      ctx.restore();
       continue;
     }
     const ownerColor = palette?.hex;
@@ -1460,16 +1470,16 @@ function drawFrame(now) {
       compact ? `${ratio} · ¥${chain.income}万` : (chain.full ? `满级 · ¥${chain.income}万/年` : `¥${chain.income}万/年`),
       chain.plaqueX, chain.plaqueY, {
         ownerColor, shopId: chain.shopId, full: chain.full, compact,
-        alpha: fading ? .45 : 1,
+        alpha: alpha * (fading ? .45 : 1),
         coreMinX: chain.coreMinX, coreMaxX: chain.coreMaxX,
         coreMinY: chain.coreMinY, coreMaxY: chain.coreMaxY,
       });
     if (chain.full) {
       const topRight = lotMeta[chain.gridIds.get(`${chain.coreRect.r0},${chain.coreRect.c1}`)] || lotMeta[chain.heroId];
       ctx.save();
-      if (fading) ctx.globalAlpha *= .45;
+      ctx.globalAlpha = alpha * (fading ? .45 : 1);
       drawCrownBadge(topRight.x + TILE_W - 15,
-        topRight.y + (chain.hasLandmark ? 17 : 12) + Math.sin(now * .005) * 2, .76);
+        topRight.y + (chain.hasLandmark ? 17 : 12) + (reducedMotion ? 0 : Math.sin(now * .005) * 2), .76);
       if (chain.hasLandmark) {
         const bottomRight = lotMeta[chain.gridIds.get(`${chain.coreRect.r1},${chain.coreRect.c1}`)];
         drawFullRibbon(bottomRight.x + TILE_W - 17, bottomRight.sortY - 19, .78);
@@ -1633,17 +1643,14 @@ function hitLotWorld(wx, wy) {
   return null;
 }
 
-function hitDistrictWorld(wx, wy) {
-  return DISTRICTS.find((d) => {
-    const r = districtRects[d.id];
-    return wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h;
-  }) || null;
-}
-
-function hitDistrictSignWorld(wx, wy) {
+function hitDistrictSignWorld(wx, wy, touch = false) {
+  const { sx, sy } = getBoardProjection();
+  const padX = touch ? 6 / sx : 0;
+  const padY = touch ? 5 / sy : 0;
   return DISTRICTS.find(d => {
     const r = districtSignRects[d.id];
-    return wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h + 3;
+    return wx >= r.x - padX && wx <= r.x + r.w + padX &&
+      wy >= r.y - padY && wy <= r.y + r.h + 3 + padY;
   }) || null;
 }
 
@@ -1658,32 +1665,38 @@ function updateCursor() {
     else if (activeShopTool() && (game.ownLotIds || []).includes(hoveredLotId) && !game.placedShops?.[hoveredLotId]) interactive = true;
     else if (getOwnedLotMap().has(hoveredLotId)) interactive = true;
   }
-  canvas.classList.toggle("is-pointer", !drag?.moved && interactive);
+  canvas.classList.toggle("is-pointer", !drag?.moved && (interactive || hoveredDistrictSignId !== null));
 }
 
-export function zoomAt(factor, sx, sy) {
+export function zoomAt() {
   resetBoardZoom();
 }
 
 export function toggleDistrictZoom(districtId) {
-  resetBoardZoom();
+  if (!districtRects[districtId]) return;
+  if (state.zoomedDistrictId === districtId) {
+    resetBoardZoom();
+    return;
+  }
+  state.zoomedDistrictId = districtId;
+  hoveredLotId = null;
+  hoveredDistrictSignId = null;
+  if (overviewButton) overviewButton.hidden = false;
+  if (reducedMotion) {
+    const safe = getSafeBoardRect();
+    Object.assign(cam, districtCamera(safe, getFitScales(safe)));
+  }
 }
 
 export function resetBoardZoom() {
   state.zoomedDistrictId = null;
   state.zoomSelectMode = false;
-  target.x = WORLD_W / 2;
-  target.y = FIT_CY;
-  target.zoom = 1;
-  cam.x = target.x;
-  cam.y = target.y;
-  cam.zoom = 1;
-  vel.x = 0;
-  vel.y = 0;
+  hoveredDistrictSignId = null;
+  if (overviewButton) overviewButton.hidden = true;
+  if (reducedMotion || state.screen !== "game") Object.assign(cam, overviewCamera);
 }
 
 export function applyBoardZoom() {
-  resetBoardZoom();
   syncCanvasSize();
 }
 
@@ -1720,10 +1733,8 @@ export function locateLotOnBoard(lotId) {
   state.locatedLotId = id;
   clearTimeout(locateTimer);
   const m = lotMeta[id];
-  if (m && target.zoom > 1.1) {
-    const clamped = clampCamPos(centers[id].x, centers[id].y, target.zoom);
-    target.x = clamped.x;
-    target.y = clamped.y;
+  if (m && state.zoomedDistrictId !== null && state.zoomedDistrictId !== m.districtId) {
+    toggleDistrictZoom(m.districtId);
   }
   locateTimer = setTimeout(() => {
     state.locatedLotId = null;
@@ -1766,41 +1777,108 @@ export function clearDragPreview() {
   externalDragLotId = null;
 }
 
+function clearPlacementFeedback() {
+  clearChainCelebrations();
+  celebrationRail?.replaceChildren();
+  dropAnims.clear();
+  waveAnims.clear();
+  camImpactY = 0;
+}
+
+function showChainCelebration(chain, newLandmark, now) {
+  const name = chain.hasLandmark
+    ? LANDMARK_NAMES[chain.shopId] || chain.name
+    : `${chain.ids.length}连${chain.name}`;
+  const message = document.createElement("div");
+  message.className = "board-celebration";
+  message.textContent = `${name} ${newLandmark ? "竣工落成" : "满级达成"} · 年收 ¥${formatMoney(chain.income)}`;
+  celebrationRail?.append(message);
+  setTimeout(() => message.remove(), 2600);
+  startChainCelebration(chain, { x: chain.plaqueX, y: chain.coreMinY + 8 }, now);
+}
+
+function celebrateNewChains(previous, current, newlyPlacedIds, now) {
+  const celebrated = new Set();
+  const game = current.game;
+  if (isTestMode || previous.game.round !== game.round || game.phase !== "shop-draft") return celebrated;
+
+  const placedThisRound = new Set(game.placedThisRoundLots);
+  const humanIds = new Set(state.room.players.filter((player) => !player.isBot).map((player) => player.id));
+  const affectedChains = new Set();
+  for (const id of newlyPlacedIds) {
+    if (!placedThisRound.has(id) || !humanIds.has(current.placedShops[id]?.ownerId)) continue;
+    for (const lotId of getShopComponentIds(current.placedShops, id)) {
+      const chain = current.chainByLotId.get(lotId);
+      if (chain) affectedChains.add(chain);
+    }
+  }
+
+  for (const chain of affectedChains) {
+    if (!chain.hasLandmark && !chain.full) continue;
+    const ownerId = current.placedShops[chain.heroId]?.ownerId;
+    const earlierChains = chain.ids.flatMap((id) => {
+      const before = previous.placedShops[id];
+      const earlier = previous.chainByLotId.get(id);
+      return earlier && before.id === chain.shopId && before.ownerId === ownerId ? [earlier] : [];
+    });
+    const newLandmark = chain.hasLandmark && !earlierChains.some((earlier) => earlier.hasLandmark);
+    const newlyFull = chain.full && !earlierChains.some((earlier) => earlier.full);
+    if (!newLandmark && !newlyFull) continue;
+    celebrated.add(chain);
+    showChainCelebration(chain, newLandmark, now);
+  }
+  return celebrated;
+}
+
 export function renderBoardState() {
   const game = state.game;
   boardSnapshot = null;
   buildSnapshot = null;
-  if (!game) {
-    prevPlacedKeys = new Set();
+  const roomCode = state.room?.code;
+  if (!game || !roomCode) {
+    placementSnapshot = null;
+    disconnectedGame = undefined;
+    clearPlacementFeedback();
     return;
   }
+  // Local gestures can still render the old board while the seat is reconnecting.
+  if (game === disconnectedGame) return;
 
+  const current = getBoardSnapshot(game);
+  const previous = placementSnapshot?.roomCode === roomCode ? placementSnapshot.board : null;
+  const resuming = disconnectedGame !== undefined;
+  disconnectedGame = undefined;
+  placementSnapshot = { roomCode, board: current };
+  if (!previous || resuming || game.round < previous.game.round) {
+    clearPlacementFeedback();
+    if (!previous || game.round < previous.game.round) resetBoardZoom();
+    return;
+  }
   const now = performance.now();
-  const nextPlaced = new Set(Object.keys(game.placedShops || {}).map(Number));
-
-  const newlyPlacedIds = [...nextPlaced].filter((id) => !prevPlacedKeys.has(id) && centers[id]);
-  const silentSync = newlyPlacedIds.length > 2 ||
-    (prevPlacedKeys.size === 0 && newlyPlacedIds.length > 1);
-  prevPlacedKeys = nextPlaced;
-  if (silentSync) return;
+  const newlyPlacedIds = Object.keys(current.placedShops).map(Number)
+    .filter((id) => !previous.placedShops[id] && centers[id]);
+  if (!newlyPlacedIds.length) return;
+  const celebrated = celebrateNewChains(previous, current, newlyPlacedIds, now);
+  if (newlyPlacedIds.length > 2) return;
 
   const seenChains = new Set();
   for (const id of newlyPlacedIds) {
-    dropAnims.set(id, { start: now });
-    const shop = game.placedShops[id];
-    const maxSize = shop?.size || SHOP_BY_ID[shop?.id]?.size || 3;
-    const comp = getShopComponentIds(game.placedShops, id);
-    const chunk = partitionShopComponent(comp, maxSize).find((part) => part.includes(id)) || [id];
-    const chainKey = chunk.slice().sort((a, b) => a - b).join(",");
-    if (seenChains.has(chainKey)) continue;
-    seenChains.add(chainKey);
+    const chain = current.chainByLotId.get(id);
+    if (!chain) continue;
+    const isCelebration = celebrated.has(chain);
+    if (!reducedMotion && !isCelebration) dropAnims.set(id, { start: now });
+    if (seenChains.has(chain)) continue;
+    seenChains.add(chain);
 
-    const len = chunk.length;
-    const full = len >= maxSize;
-    const splitOverflow = comp.length > maxSize && len < comp.length && len === 1;
-    const visibleIds = chunk.filter((lotId) => centers[lotId]);
-    const x = visibleIds.reduce((sum, lotId) => sum + centers[lotId].x, 0) / visibleIds.length;
-    const y = Math.min(...visibleIds.map((lotId) => lotMeta[lotId].y)) - 12;
+    const shop = current.placedShops[id];
+    const { maxSize, full, ids } = chain;
+    const len = ids.length;
+    playSfx(full ? "complete" : len >= 3 ? "upgrade" : "place");
+    triggerHaptic(full ? "complete" : "place");
+    if (reducedMotion || isCelebration) continue;
+    const splitOverflow = len === 1 && getShopComponentIds(current.placedShops, id).length > maxSize;
+    const x = ids.reduce((sum, lotId) => sum + centers[lotId].x, 0) / len;
+    const y = Math.min(...ids.map((lotId) => lotMeta[lotId].y)) - 12;
 
     addRipple({
       x: centers[id].x,
@@ -1842,9 +1920,22 @@ export function renderBoardState() {
     if (label) {
       showPlacementLabel(x, y, label, now);
     }
-    playSfx(full ? "complete" : len >= 3 ? "upgrade" : "place");
-    triggerHaptic(full ? "complete" : "place");
   }
+}
+
+function watchBoardReconnect() {
+  const createSocket = window.io;
+  if (typeof createSocket !== "function") return;
+  // The bootstrap owns the socket. Observe its lifecycle on the first factory call.
+  window.io = (...args) => {
+    window.io = createSocket;
+    const socket = createSocket(...args);
+    socket.on("disconnect", () => {
+      disconnectedGame = state.game;
+      clearPlacementFeedback();
+    });
+    return socket;
+  };
 }
 
 export function initBoardStructure(cbs = {}) {
@@ -1852,7 +1943,25 @@ export function initBoardStructure(cbs = {}) {
   canvas = document.querySelector("#boardCanvas");
   viewportEl = document.querySelector("#boardViewport");
   if (!canvas || !viewportEl) return;
+  watchBoardReconnect();
+  const controls = document.createElement("div");
+  controls.className = "board-controls";
+  overviewButton = document.createElement("button");
+  overviewButton.type = "button";
+  overviewButton.className = "board-control board-overview";
+  overviewButton.textContent = "返回全图";
+  overviewButton.hidden = true;
+  overviewButton.addEventListener("click", () => {
+    callbacks.onDismissPopover?.();
+    resetBoardZoom();
+  });
+  controls.append(overviewButton);
+  celebrationRail = document.createElement("div");
+  celebrationRail.className = "board-celebrations";
+  celebrationRail.setAttribute("role", "status");
+  viewportEl.append(controls, celebrationRail);
   collapsedDock = document.querySelector("#rightDock .dock-collapsed");
+  pandaTip = viewportEl.querySelector("#pandaTipBubble");
   ctx = canvas.getContext("2d", { alpha: false });
   ctx.save();
   ctx.font = '900 13px "PingFang SC", -apple-system, sans-serif';
@@ -1870,14 +1979,13 @@ export function initBoardStructure(cbs = {}) {
     callbacks.onDismissPopover?.();
     canvas.setPointerCapture?.(e.pointerId);
     const pt = clientToStage(e.clientX, e.clientY);
-    if (!drag) {
-      drag = { start: pt, last: pt, lastTime: performance.now(), moved: false, points: new Map() };
-    }
-    drag.points.set(e.pointerId, pt);
-    vel.x = 0;
-    vel.y = 0;
-    if (drag.points.size === 2) drag.moved = true;
+    if (!drag) drag = { start: pt, moved: false, pointers: new Set() };
+    drag.pointers.add(e.pointerId);
+    if (drag.pointers.size > 1) drag.moved = true;
   });
+
+  const exceedsTapSlop = (pt, pointerType) =>
+    Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) > (pointerType === "touch" ? 14 : 7);
 
   canvas.addEventListener("pointermove", (e) => {
     const pt = clientToStage(e.clientX, e.clientY);
@@ -1885,40 +1993,30 @@ export function initBoardStructure(cbs = {}) {
       const w = screenToWorld(pt.x, pt.y);
       const m = hitLotWorld(w.x, w.y);
       hoveredLotId = m ? m.id : null;
-      hoveredDistrictSignId = null;
+      hoveredDistrictSignId = m ? null : hitDistrictSignWorld(w.x, w.y)?.id ?? null;
       updateCursor();
       return;
     }
-    if (!drag.points.has(e.pointerId)) return;
-    const old = drag.points.get(e.pointerId);
-    drag.points.set(e.pointerId, pt);
-
-    if (drag.points.size === 2) {
-      drag.moved = true;
-      updateCursor();
-      return;
-    }
-
-    if (Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) > (e.pointerType === "touch" ? 14 : 7)) drag.moved = true;
-    if (drag.moved) { vel.x = 0; vel.y = 0; }
+    if (drag.pointers.has(e.pointerId) && exceedsTapSlop(pt, e.pointerType)) drag.moved = true;
     updateCursor();
   });
 
   const endDrag = (e) => {
-    if (!drag) return;
+    if (!drag?.pointers.delete(e.pointerId)) return;
     const pt = clientToStage(e.clientX, e.clientY);
-    drag.points.delete(e.pointerId);
-    if (drag.points.size < 2) pinch = null;
-    if (!drag.points.size) {
-      const wasMoved = drag.moved;
+    if (e.type !== "pointerup" || exceedsTapSlop(pt, e.pointerType)) drag.moved = true;
+    if (!drag.pointers.size) {
+      const wasTap = !drag.moved;
       drag = null;
-      if (!wasMoved) {
+      if (wasTap) {
         const w = screenToWorld(pt.x, pt.y);
-        if (hitDistrictSignWorld(w.x, w.y)) { updateCursor(); return; }
         const m = hitLotWorld(w.x, w.y);
         if (m) {
           const sp = worldToScreen(centers[m.id].x, m.y);
           callbacks.onLotClick?.(m.id, m.districtId, { screenX: sp.x, screenY: sp.y });
+        } else {
+          const sign = hitDistrictSignWorld(w.x, w.y, e.pointerType === "touch");
+          if (sign) toggleDistrictZoom(sign.id);
         }
       }
       updateCursor();
@@ -1927,6 +2025,7 @@ export function initBoardStructure(cbs = {}) {
 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("lostpointercapture", endDrag);
   canvas.addEventListener("pointerleave", () => {
     hoveredLotId = null;
     hoveredDistrictSignId = null;

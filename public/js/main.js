@@ -1,6 +1,6 @@
 import { SHOP_BY_ID, SHOP_TYPES } from "/shared/constants.js";
 import { renderQrToSvg } from "./qrCode.js";
-import { initAudio, playVoiceLine, triggerHaptic } from "./audio.js";
+import { initAudio, playVoiceLine, triggerHaptic as playHapticCue } from "./audio.js";
 import {
   applyBoardZoom,
   clearDragPreview,
@@ -34,7 +34,6 @@ import { tradeSideText } from "/shared/rules.js";
 import { connectSocket, emitAck, fetchNetworkInfo } from "./network.js";
 import { getPlayerAvatarId, renderPlayersRail, showPlayerReaction, syncHighlightedPlayerCards } from "./playersView.js";
 import {
-  clearSession,
   escapeHtml,
   getOwnedLotMap,
   getPreferredProfile,
@@ -96,6 +95,12 @@ const incomingTradePeekBar = document.querySelector("#incomingTradePeekBar");
 const incomingTradePeekSummary = document.querySelector("#incomingTradePeekSummary");
 const tradeMapPickBar = document.querySelector("#tradeMapPickBar");
 const tradeMapPickCount = document.querySelector("#tradeMapPickCount");
+const roomStatusBanner = document.querySelector("#connectionNotice") || document.createElement("div");
+roomStatusBanner.id = "connectionNotice";
+roomStatusBanner.className = "room-status-banner";
+roomStatusBanner.setAttribute("role", "status");
+roomStatusBanner.hidden = true;
+screens.home.parentElement.append(roomStatusBanner);
 
 const inviteCode = new URLSearchParams(location.search).get("room")?.trim().toUpperCase();
 const savedSeatKey = "chinatownActiveSeat";
@@ -128,6 +133,11 @@ function readActiveSeat() {
     return null;
   }
   return null;
+}
+
+function clearActiveSeat() {
+  resetClientGameState();
+  storeValue(savedSeatKey, null);
 }
 
 function showLanding() {
@@ -163,6 +173,54 @@ let toastTimer = null;
 let phaseBannerTimer = null;
 let dockReceiveTimer = null;
 let incomeModalTimer;
+let roomStatusTimer;
+let screenWakeLock;
+let wakeLockRequest;
+
+function showRoomStatus(message, tone = "waiting", durationMs = 0) {
+  clearTimeout(roomStatusTimer);
+  roomStatusBanner.dataset.tone = tone;
+  roomStatusBanner.hidden = !message;
+  roomStatusBanner.textContent = message || "";
+  if (message && durationMs) roomStatusTimer = setTimeout(() => showRoomStatus(null), durationMs);
+}
+
+function triggerHaptic(pattern) {
+  try {
+    if (document.visibilityState === "visible") navigator.vibrate?.(pattern);
+  } catch {
+    // Vibration is optional and may be blocked by the browser.
+  }
+}
+
+function shouldKeepScreenAwake() {
+  return document.visibilityState === "visible" && ["waiting", "game"].includes(state.screen);
+}
+
+async function syncWakeLock() {
+  try {
+    if (!shouldKeepScreenAwake()) {
+      const lock = screenWakeLock;
+      screenWakeLock = null;
+      wakeLockRequest = null;
+      if (lock && !lock.released) await lock.release();
+      return;
+    }
+    if (wakeLockRequest || (screenWakeLock && !screenWakeLock.released)) return;
+    const request = navigator.wakeLock?.request("screen");
+    if (!request) return;
+    wakeLockRequest = request;
+    try {
+      const lock = await request;
+      if (wakeLockRequest === request && shouldKeepScreenAwake()) screenWakeLock = lock;
+      else if (!lock.released) await lock.release();
+    } finally {
+      if (wakeLockRequest === request) wakeLockRequest = null;
+    }
+  } catch {
+    // The document may become ineligible while the browser handles the request.
+  }
+}
 
 function hidePhaseBanner() {
   clearTimeout(phaseBannerTimer);
@@ -218,6 +276,7 @@ function syncViewportResize() {
 }
 
 function showScreen(name) {
+  const screenChanged = state.screen !== name;
   if (name !== "game") {
     setTalkOpen(false);
     shoutBanner.hidden = true;
@@ -247,6 +306,7 @@ function showScreen(name) {
   Object.entries(screens).forEach(([key, el]) => {
     el.classList.toggle("is-active", key === name);
   });
+  if (screenChanged) syncWakeLock();
   if (name === "game") {
     requestAnimationFrame(() => applyBoardZoom());
   }
@@ -497,6 +557,7 @@ function syncView({ room, game } = {}) {
       endTradeMapPick();
     }
     if (state.game.phase === "building-draft") {
+      if (!state.game.buildingConfirmed) triggerHaptic([18]);
       showPhaseBanner(`第 ${state.game.round} / 6 年`, "发地契 · 选留地块");
       phaseAnimation = () => triggerDealDeedsAnimation(state.game.buildingCards || []);
       state.selectedDeedKeeps = new Set(state.game.keptBuildingIds || []);
@@ -526,7 +587,7 @@ function syncView({ room, game } = {}) {
       phaseAnimation = () => {
         playIncomePayoutFx(state.game.lastIncomeRows ?? state.game.incomeRows);
         playSfx("coinCascade");
-        triggerHaptic("coinCascade");
+        playHapticCue("coinCascade");
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           openIncomeModalWithHandlers();
         } else {
@@ -562,7 +623,11 @@ function syncView({ room, game } = {}) {
   renderDockWithHandlers();
   renderTradeMapPickBar();
   if (!["income", "final"].includes(state.game.phase)) {
-    syncIncomingTrades(game?.pendingIncomingTrades);
+    const pending = game?.pendingIncomingTrades;
+    if (pending?.some((trade) => !state.incomingTradeQueue.some(({ id }) => id === trade.id))) {
+      triggerHaptic([18]);
+    }
+    syncIncomingTrades(pending);
   }
   refreshTradeComposerIfOpen();
   refreshInfoModalIfOpen();
@@ -585,7 +650,7 @@ function handleToggleDeed(lotId) {
     state.selectedDeedKeeps.add(lotId);
   }
   playSfx("deed");
-  triggerHaptic("deed");
+  playHapticCue("deed");
   renderBoardState();
   renderDockWithHandlers();
 }
@@ -843,25 +908,27 @@ async function handleCancelAgreeNextRound() {
 }
 
 async function handleLeaveToHome() {
+  if (state.room?.code) await emitAck("leaveRoom");
+  returnToHome();
+}
+
+function returnToHome(message) {
   clearTimeout(incomeModalTimer);
   hidePhaseBanner();
   clearTimeout(dockReceiveTimer);
-  if (state.room?.code) {
-    await emitAck("leaveRoom");
-  }
   hideLotPopover();
   setDockExpanded(false);
   closeTradeModal();
   closeInfoModal();
   resetBoardZoom();
   endTradeMapPick();
-  resetClientGameState();
-  storeValue(savedSeatKey, null);
+  clearActiveSeat();
   renderProfileOptions(homeProfileOptions);
   renderProfilePreview(nicknameInput.value);
   syncHighlightedPlayerCards();
   homeErrorEl.textContent = "";
   showScreen("home");
+  showRoomStatus(message, "waiting", 4200);
 }
 
 async function handleRestartGame() {
@@ -1123,19 +1190,21 @@ function bindEvents() {
   });
 
   document.querySelector("#waitingPlayers").addEventListener("click", async (event) => {
-    if (!isHost() || !state.room?.code) return;
+    if (!isHost() || state.room?.phase !== "waiting") return;
+    const { code } = state.room;
+    const kickButton = event.target.closest(".kick-player-button");
     const removeButton = event.target.closest(".remove-bot-button");
     const addSeat = event.target.closest(".add-bot-button");
-    if (!removeButton && !addSeat) return;
-    const reply = await emitAck(removeButton ? "removeBotPlayer" : "addBotPlayer", {
-      code: state.room.code,
-      ...(removeButton ? { botId: removeButton.dataset.botId } : {}),
-    });
+    if (!kickButton && !removeButton && !addSeat) return;
+    const reply = kickButton
+      ? await emitAck("kickPlayer", { code, targetPlayerId: kickButton.dataset.playerId })
+      : await emitAck(removeButton ? "removeBotPlayer" : "addBotPlayer", { code, botId: removeButton?.dataset.botId });
+    if (state.room?.code !== code || state.room.phase !== "waiting") return;
     if (!reply?.ok) {
-      const message = reply?.error || "调整 AI 掌柜座位失败。";
+      const message = reply?.error || "调整座位失败。";
       waitingStatusEl.textContent = message;
       showToast(message);
-    } else if (state.room?.code === reply.room.code && state.room.phase === "waiting") {
+    } else {
       syncView({ room: reply.room });
     }
   });
@@ -1176,7 +1245,7 @@ function bindEvents() {
       if (state.room?.code !== roomCode) return;
       if (reply?.ok) {
         playSfx("undo");
-        triggerHaptic("undo");
+        playHapticCue("undo");
         if (reply.room || reply.game) syncView({ room: reply.room, game: reply.game });
       } else showToast(reply?.error || "无法收回商铺。");
       return;
@@ -1280,6 +1349,7 @@ async function bootstrap() {
 
   let initialSeat = readActiveSeat();
   let landingTimer;
+  let syncingSocketId;
   if (initialSeat) {
     landingTimer = setTimeout(() => {
       initialSeat = null;
@@ -1288,31 +1358,48 @@ async function bootstrap() {
   } else showLanding();
 
   const socket = connectSocket({
+    onConnectionStatus: showRoomStatus,
+    onReconnected: () => {
+      if (state.room) showRoomStatus(`已回到房间 ${state.room.code}`, "restored", 1800);
+    },
     onConnect: async () => {
       const active = state.room && state.token
         ? { code: state.room.code, playerId: state.playerId, token: state.token }
         : initialSeat;
-      if (!active) return;
+      if (!active) return false;
       const starting = !state.room;
+      const connectionId = socket.id;
+      syncingSocketId = connectionId;
       const reply = await new Promise((resolve) => {
-        socket.timeout(1500).emit("resumeRoom", active, (error, response) => resolve(error ? null : response));
+        socket.timeout(starting ? 1500 : 4000).emit("resumeRoom", active, (error, response) => resolve(error ? null : response));
       });
-      if (starting ? initialSeat !== active : state.token !== active.token) return;
+      if (syncingSocketId === connectionId) syncingSocketId = null;
+      if (socket.id !== connectionId || (starting ? initialSeat !== active : state.token !== active.token)) return false;
       if (reply?.ok) {
         clearTimeout(landingTimer);
         initialSeat = null;
         state.playerId = reply.selfId;
         state.token = reply.token || active.token;
         syncView({ room: reply.room, game: reply.game });
+        return true;
       } else if (starting) {
         clearTimeout(landingTimer);
         initialSeat = null;
-        if (reply) {
-          clearSession();
-          storeValue(savedSeatKey, null);
-        }
+        if (reply) clearActiveSeat();
         showLanding();
+      } else if (reply) {
+        returnToHome();
+        homeErrorEl.textContent = reply.error || "无法恢复原来的座位。";
+      } else {
+        socket.disconnect().connect();
       }
+      return false;
+    },
+    onRoomKicked: ({ code, reason }) => {
+      if (code !== state.room?.code && code !== initialSeat?.code) return;
+      clearTimeout(landingTimer);
+      initialSeat = null;
+      returnToHome(reason || "你已被房主请离该牌桌。");
     },
     onRoomState: (room) => {
       if (state.room && state.room.code === room.code) {
@@ -1327,6 +1414,7 @@ async function bootstrap() {
     },
     onTradeProposal: (proposal) => {
       if (!state.game || ["income", "final"].includes(state.game.phase)) return;
+      if (!state.incomingTradeQueue.some(({ id }) => id === proposal.id)) triggerHaptic([18]);
       playSfx("tradeOffer");
       if (state.tradeMapPick.active) {
         endTradeMapPick();
@@ -1342,7 +1430,7 @@ async function bootstrap() {
         const { fromId, toId } = result.proposal || {};
         if ([fromId, toId].includes(state.playerId)) {
           playSfx("trade");
-          triggerHaptic("trade");
+          triggerHaptic([16, 40, 20]);
         }
         showPhaseBanner("自由谈判", "交易达成！", 900);
       }
@@ -1356,8 +1444,26 @@ async function bootstrap() {
     showPlayerReaction(reaction);
   });
 
-  const reconnectOnReturn = () => {
-    if (!document.hidden && socket && !socket.connected) socket.connect();
+  const reconnectOnReturn = async () => {
+    syncWakeLock();
+    const code = state.room?.code;
+    if (!code || !socket || document.visibilityState !== "visible") return;
+    if (!socket.connected) {
+      socket.connect();
+      return;
+    }
+    const connectionId = socket.id;
+    if (syncingSocketId === connectionId) return;
+    syncingSocketId = connectionId;
+    const token = state.token;
+    const reply = await new Promise((resolve) => {
+      socket.timeout(4000).emit("syncRoom", { code }, (error, response) => resolve(error ? null : response));
+    });
+    if (syncingSocketId === connectionId) syncingSocketId = null;
+    if (socket.id !== connectionId || state.token !== token || state.room?.code !== code) return;
+    if (reply?.ok) syncView({ room: reply.room, game: reply.game });
+    else if (reply) returnToHome(reply.error || "无法恢复原来的座位。");
+    else socket.disconnect().connect();
   };
   document.addEventListener("visibilitychange", reconnectOnReturn);
   window.addEventListener("pageshow", reconnectOnReturn);

@@ -457,6 +457,11 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       else if (room.game) scheduleBotActions(room);
     });
 
+    onEvent("syncRoom", (_data, reply) => {
+      const room = store.get(socket.data.roomCode);
+      reply?.({ ok: true, room: publicRoom(room), game: personalGameState(room, socket.data.playerId) });
+    });
+
     onEvent("updatePlayerProfile", ({ code, avatarId, color }, reply) => {
       const room = store.get(code || socket.data.roomCode);
       if (!room || room.code !== socket.data.roomCode) {
@@ -503,6 +508,24 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       }
       const result = store.removeBotFromRoom(room.code, botId);
       if (result.error) { reply?.({ ok: false, error: result.error }); return; }
+      reply?.({ ok: true, room: publicRoom(room) });
+      emitRoom(room);
+    });
+
+    onEvent("kickPlayer", ({ targetPlayerId }, reply) => {
+      const { room, kickedPlayer, error } = store.kickPlayer({
+        code: socket.data.roomCode,
+        hostId: socket.data.playerId,
+        targetPlayerId,
+      });
+      if (error) { reply?.({ ok: false, error }); return; }
+      const kickedSocket = io.sockets.sockets.get(kickedPlayer.socketId);
+      if (kickedSocket) {
+        kickedSocket.leave(room.code);
+        kickedSocket.data.roomCode = null;
+        kickedSocket.data.playerId = null;
+        kickedSocket.emit("roomKicked", { code: room.code, reason: "你已被房主请离该牌桌。" });
+      }
       reply?.({ ok: true, room: publicRoom(room) });
       emitRoom(room);
     });

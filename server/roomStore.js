@@ -70,6 +70,21 @@ export class RoomStore {
     return { room, player: bot };
   }
 
+  kickPlayer({ code, hostId, targetPlayerId }) {
+    const room = this.get(code);
+    if (!room) return { error: "房间不存在。" };
+    if (room.hostId !== hostId) return { error: "只有房主可以请离玩家。" };
+    if (room.phase !== "waiting") return { error: "只能在等待室请离玩家。" };
+    if (targetPlayerId === hostId) return { error: "房主不能请离自己。" };
+    const kickedPlayer = room.players.find((player) => player.id === targetPlayerId && !player.isBot);
+    if (!kickedPlayer) return { error: "没有找到这位真人玩家。" };
+    clearTimeout(kickedPlayer.waitingTimer);
+    delete kickedPlayer.waitingTimer;
+    room.players = room.players.filter((player) => player !== kickedPlayer);
+    this.touch(room);
+    return { room, kickedPlayer };
+  }
+
   makeRoomCode() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let code = "";

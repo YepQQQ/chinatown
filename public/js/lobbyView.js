@@ -55,6 +55,7 @@ const emptySeatShops = ["tea", "dimsum", "florist", "jewelry"];
 export function renderWaitingRoom() {
   const room = state.room;
   if (!room) return;
+  const canManageSeats = isHost() && room.phase === "waiting";
 
   waitingRoomCodeEl.textContent = room.code || "----";
   waitingPlayersEl.innerHTML = "";
@@ -67,13 +68,21 @@ export function renderWaitingRoom() {
       card.className = "seat-card is-empty";
       card.innerHTML = `
         <img class="seat-shop" src="/assets/ac_v1/shops/${emptySeatShops[i]}.webp" alt="" />
-        <div class="seat-name">${isHost() ? "空席" : "等待入座"}</div>
-        ${isHost() ? '<button class="seat-bot-action add-bot-button" type="button">+ 添加 AI</button>' : '<span class="seat-role">空位</span>'}
+        <div class="seat-name">${canManageSeats ? "空席" : "等待入座"}</div>
+        ${canManageSeats ? '<button class="seat-action add-bot-button" type="button">+ 添加 AI</button>' : '<span class="seat-role">空位</span>'}
       `;
     } else {
       const portrait = getPortraitForPlayer(player, i);
       const isRoomHost = player.id === room.hostId;
       const isSelf = player.id === state.playerId;
+      let seatAction = "";
+      if (canManageSeats && !isSelf) {
+        const id = escapeHtml(player.id);
+        const name = escapeHtml(player.name);
+        seatAction = player.isBot
+          ? `<button class="seat-action remove-bot-button" type="button" data-bot-id="${id}" aria-label="移除 ${name}">移除 AI</button>`
+          : `<button class="seat-action kick-player-button" type="button" data-player-id="${id}" aria-label="请离 ${name}">请离</button>`;
+      }
       card.className = "seat-card";
       card.dataset.color = player.color;
       card.style.setProperty("--seat-ring", PLAYER_PALETTE[player.color]?.hex || "#b68756");
@@ -86,7 +95,7 @@ export function renderWaitingRoom() {
         <span class="seat-role${isRoomHost ? " is-host" : ""}">
           ${isRoomHost ? "房主" : (player.isBot ? (player.aiPersonalityLabel ? `AI · ${escapeHtml(player.aiPersonalityLabel)}` : "AI 掌柜") : "真人玩家")}${isSelf ? " · 我" : ""}
         </span>
-        ${player.isBot && isHost() ? `<button class="seat-bot-action remove-bot-button" type="button" data-bot-id="${escapeHtml(player.id)}" aria-label="移除 ${escapeHtml(player.name)}">移除 AI</button>` : ""}
+        ${seatAction}
       `;
     }
     waitingPlayersEl.appendChild(card);

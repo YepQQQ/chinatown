@@ -219,6 +219,34 @@ input:focus-visible {
   color: var(--crimson-mid);
 }
 
+.room-status-banner {
+  position: absolute;
+  z-index: 90;
+  inset: max(8px, env(safe-area-inset-top)) 12px auto;
+  justify-self: center;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin-inline: auto;
+  padding: 7px 13px;
+  border: 1px solid #dec291;
+  border-radius: var(--radius-pill);
+  background: #fff3d8;
+  color: #724a23;
+  box-shadow: inset 0 1px #fffaf0, 0 2px 5px #593b2326;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+
+.room-status-banner[data-tone="restored"] {
+  border-color: #bdcc9e;
+  background: #eaf2d9;
+  color: #3d6136;
+  box-shadow: inset 0 1px #f9fce9, 0 2px 5px #3d613626;
+}
+
 /* Dev Test Assistant (?test=1 only) — sits cleanly above bottom dock */
 .test-tools {
   position: absolute;
@@ -333,7 +361,7 @@ input,
   transition: transform 120ms ease, box-shadow 120ms ease;
 }
 
-:where(.test-toggle, .test-grid button, .seat-bot-action, .menu-leave,
+:where(.test-toggle, .test-grid button, .seat-action, .menu-leave,
   .trade-tab, .trade-chip, .trade-cash-steps button, .dock-tab):active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: inset 0 1px #fff9e8aa;
