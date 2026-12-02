@@ -70,7 +70,6 @@ let dpr = 2;
 
 let staticCanvas = null;
 let collapsedDock = null;
-let pandaTip = null;
 let overviewButton = null;
 let celebrationRail = null;
 
@@ -151,9 +150,7 @@ function getSafeBoardRect() {
   const dock = visibleRect(collapsedDock);
   // On narrow stages, short-distance touch adjustment can otherwise select the panda over a wood sign.
   const narrowStageInset = viewW <= 260 ? 50 : 4;
-  const tip = pandaTip && !pandaTip.inert ? visibleRect(pandaTip) : null;
-  const tipInset = tip && viewport ? tip.bottom - viewport.top + 8 : 0;
-  const topInset = Math.min(Math.max(narrowStageInset, tipInset), viewH / 2);
+  const topInset = Math.min(narrowStageInset, viewH / 2);
   let dockOverlap = 0;
   if (viewport && dock && dock.left < viewport.right && dock.right > viewport.left) {
     dockOverlap = Math.max(0, Math.min(viewport.bottom, dock.bottom) - Math.max(viewport.top, dock.top));
@@ -1961,7 +1958,6 @@ export function initBoardStructure(cbs = {}) {
   celebrationRail.setAttribute("role", "status");
   viewportEl.append(controls, celebrationRail);
   collapsedDock = document.querySelector("#rightDock .dock-collapsed");
-  pandaTip = viewportEl.querySelector("#pandaTipBubble");
   ctx = canvas.getContext("2d", { alpha: false });
   ctx.save();
   ctx.font = '900 13px "PingFang SC", -apple-system, sans-serif';

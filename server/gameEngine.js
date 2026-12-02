@@ -9,6 +9,8 @@ import { calculateIncomeRows, formatMoney } from "../shared/rules.js";
 
 import { applyTrade, publicTrade } from "./tradeEngine.js";
 
+export const COUNTER_DRAFT_TTL_MS = 60 * 1000;
+
 export function shuffle(items) {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i -= 1) {
@@ -105,6 +107,7 @@ export function createGame(room) {
     shopReady: {},
     nextRoundReady: {},
     pendingTrades: {},
+    counterDrafts: {},
     tradeSeq: 1,
     eventLog: [],
     eventSeq: 0,
@@ -146,10 +149,53 @@ export function restartGameInRoom(room) {
   return null;
 }
 
-function expirePendingTrades(room) {
-  const pending = Object.values(room.game.pendingTrades || {});
+export function activeCounterDrafts(game) {
+  const drafts = (game.counterDrafts ||= {});
+  const now = Date.now();
+  for (const [playerId, byOpponent] of Object.entries(drafts)) {
+    for (const [opponentId, draft] of Object.entries(byOpponent)) {
+      if (draft.round !== game.round || !Number.isFinite(draft.updatedAt) ||
+          now - draft.updatedAt >= COUNTER_DRAFT_TTL_MS) {
+        delete byOpponent[opponentId];
+      }
+    }
+    if (!Object.keys(byOpponent).length) delete drafts[playerId];
+  }
+  return drafts;
+}
+
+export function busyTradePlayerIds(game, { previousId, counterPair = [] } = {}) {
+  const busy = new Set();
+  for (const trade of Object.values(game.pendingTrades || {})) {
+    if (trade.id === previousId || (trade.round ?? game.round) !== game.round) continue;
+    busy.add(trade.fromId);
+    busy.add(trade.toId);
+  }
+  for (const draft of Object.values(activeCounterDrafts(game)).flatMap(Object.values)) {
+    if (counterPair.includes(draft.fromId) && counterPair.includes(draft.toId)) continue;
+    busy.add(draft.fromId);
+    busy.add(draft.toId);
+  }
+  return busy;
+}
+
+export function expireTrades(room, playerId) {
+  const game = room.game;
+  const involvesPlayer = ({ fromId, toId }) => !playerId || fromId === playerId || toId === playerId;
+  const pending = Object.values(game.pendingTrades || {}).filter(involvesPlayer);
   if (pending.length) (room.expiredTrades ||= []).push(...pending);
-  room.game.pendingTrades = {};
+  for (const trade of pending) delete game.pendingTrades[trade.id];
+  let changed = pending.length > 0;
+  const drafts = activeCounterDrafts(game);
+  for (const [drafterId, byOpponent] of Object.entries(drafts)) {
+    for (const [opponentId, draft] of Object.entries(byOpponent)) {
+      if (!involvesPlayer(draft)) continue;
+      delete byOpponent[opponentId];
+      changed = true;
+    }
+    if (!Object.keys(byOpponent).length) delete drafts[drafterId];
+  }
+  return changed;
 }
 
 export function publicBuildingLots(room) {
@@ -296,7 +342,7 @@ export function publicGameTrade(room, trade) {
 
 export function settleIncome(room) {
   if (!room?.game || room.game.incomeSettled) return [];
-  expirePendingTrades(room);
+  expireTrades(room);
   const rows = calculateIncomeRows(room.game.placedShops);
   const totals = {};
 
@@ -359,7 +405,7 @@ export function confirmShopPlacementForPlayer(room, playerId) {
 
 export function advanceToNextRound(room) {
   const game = room.game;
-  expirePendingTrades(room);
+  expireTrades(room);
   game.round += 1;
   game.placedThisRoundLots = new Set();
   const buildingRule = BUILDING_CARD_RULES[room.playerCount][game.round - 1];
@@ -389,6 +435,7 @@ export function agreeNextRoundForPlayer(room, playerId) {
 
   if (allReady) {
     if (room.game.round >= MAX_ROUNDS) {
+      expireTrades(room);
       room.game.phase = "final";
       addGameEvent(room, "6 轮经营结束，进入最终资产排行榜！", "system");
     } else {
@@ -463,12 +510,20 @@ export function personalGameState(room, playerId) {
       },
     ]),
   );
+  const pendingTrades = Object.values(room.game.pendingTrades || {}).filter(
+    (trade) => (trade.round ?? room.game.round) === room.game.round,
+  );
+  const outgoing = pendingTrades.find((trade) => trade.fromId === playerId);
+  const counterDraft = Object.values(activeCounterDrafts(room.game)[playerId] || {})[0];
 
   return {
     round: room.game.round,
     phase: room.game.phase,
     readyPlayerIds,
-    pendingIncomingTrades: Object.values(room.game.pendingTrades || {})
+    busyTradePlayerIds: [...busyTradePlayerIds(room.game)],
+    outgoingPendingTrade: outgoing ? publicGameTrade(room, outgoing) : null,
+    activeCounterTradeId: counterDraft?.id ?? null,
+    pendingIncomingTrades: pendingTrades
       .filter((trade) => trade.toId === playerId)
       .map((trade) => publicGameTrade(room, trade)),
     buildingCards: room.game.buildingSelections[playerId] || room.game.buildingDrafts[playerId] || [],

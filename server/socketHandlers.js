@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { SHOP_BY_ID } from "../shared/constants.js";
 import {
+  COUNTER_DRAFT_TTL_MS,
+  activeCounterDrafts,
   addGameEvent,
   agreeNextRoundForPlayer,
+  busyTradePlayerIds,
   cancelAgreeNextRoundForPlayer,
   cancelShopPlacementConfirmForPlayer,
   confirmBuildingDraftForPlayer,
   confirmShopPlacementForPlayer,
   dealShopTilesForRound,
   executeTrade,
+  expireTrades,
   publicGameTrade,
   undoPlaceShop,
   personalGameState,
@@ -72,6 +76,16 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
   }
 
   function emitGameState(room) {
+    const { game } = room;
+    clearTimeout(room._counterDraftTimer);
+    const drafts = Object.values(activeCounterDrafts(game)).flatMap(Object.values);
+    if (drafts.length) {
+      const expiresAt = Math.min(...drafts.map(({ updatedAt }) => updatedAt)) + COUNTER_DRAFT_TTL_MS;
+      room._counterDraftTimer = setTimeout(() => {
+        if (store.get(room.code) === room && room.game === game) emitGameState(room);
+      }, Math.max(0, expiresAt - Date.now()));
+      room._counterDraftTimer.unref?.();
+    }
     for (const trade of room.expiredTrades || []) {
       const result = { accepted: false, text: "本年度交易提议已失效。", proposal: publicGameTrade(room, trade) };
       for (const player of room.players) {
@@ -165,8 +179,12 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
     for (const player of offlineHumans) {
       const takeOver = () => {
         if (player.connected) return;
+        const tradesExpired = expireTrades(room, player.id);
         const ready = { "building-draft": game.buildingReady, "shop-draft": game.shopReady, income: game.nextRoundReady };
-        if (ready[phase]?.[player.id]) return;
+        if (ready[phase]?.[player.id]) {
+          if (tradesExpired) emitGameState(room);
+          return;
+        }
         if (!player.temporarilyManaged) {
           player.temporarilyManaged = true;
           addGameEvent(room, `${player.name} 暂离，系统代为托管`);
@@ -219,18 +237,16 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
         const offerDelay = room.aiDifficulty === "easy" ? 4500 : room.aiDifficulty === "sharp" ? 2000 : 2800;
         const offerTrade = () => {
           if (negotiation.offers >= offerLimit) return;
+          const busy = busyTradePlayerIds(game);
           const targets = connectedHumans
-            .filter((player) => player.connected && !game.shopReady[player.id]
+            .filter((player) => player.connected && !game.shopReady[player.id] && !busy.has(player.id)
               && Date.now() >= (negotiation.targetCooldowns.get(player.id) ?? 0))
             .sort((a, b) => Number(a.id === negotiation.lastTarget) - Number(b.id === negotiation.lastTarget));
           for (const target of targets) {
-            if (Object.values(game.pendingTrades).some(
-              (trade) => trade.toId === target.id || trade.fromId === target.id,
-            )) continue;
             const orderedBots = [...bots].sort((a, b) =>
               Number(a.id === negotiation.lastBot) - Number(b.id === negotiation.lastBot));
             for (const proposer of orderedBots) {
-              if (game.shopReady[proposer.id]) continue;
+              if (game.shopReady[proposer.id] || busy.has(proposer.id)) continue;
               const candidate = proposeBotTrade(room, proposer.id, target.id, negotiation.sent);
               if (!candidate) continue;
               const record = createTradeRecord(room, proposer.id, target.id, candidate.trade, { reason: candidate.reason });
@@ -264,7 +280,11 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
             queueBotAction(room, Math.max(0, slotAt - Date.now()), phase, () => {
               negotiation.botSlots.add(slot);
               negotiation.lastBotSlotAt = Date.now();
-              const candidate = findBestBotToBotTrade(room);
+              const busy = busyTradePlayerIds(game);
+              const candidate = findBestBotToBotTrade({
+                ...room,
+                players: room.players.filter((player) => !busy.has(player.id)),
+              });
               if (!candidate) return;
               const { fromId, toId, reason } = candidate;
               const record = createTradeRecord(room, fromId, toId, candidate, { reason });
@@ -337,6 +357,9 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
     const code = socket.data.roomCode;
     const playerId = socket.data.playerId;
     if (!code) return;
+    const ownedSeat = store.get(code)?.players.some(
+      (player) => player.id === playerId && player.socketId === socket.id,
+    );
 
     socket.leave(code);
     socket.data.roomCode = null;
@@ -347,6 +370,7 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       onExpiry: ({ room: remaining }) => { if (remaining) emitRoom(remaining); },
     });
     if (room && !deleted) {
+      if (room.game && ownedSeat) expireTrades(room, playerId);
       if (!room.players.some((player) => !player.isBot && player.connected)) clearBotTimers(room);
       else scheduleBotActions(room);
       emitRoom(room);
@@ -744,7 +768,7 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
         return;
       }
       const pending = room.game.pendingTrades || {};
-      const drafts = room.game.counterDrafts || {};
+      const drafts = activeCounterDrafts(room.game);
       const previousId = tradeId ?? counterHistory?.tradeId ?? counterHistory?.id;
       const isIncoming = (record) => record?.toId === playerId && record.round === room.game.round;
       const explicit = typeof previousId === "string"
@@ -764,6 +788,19 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       const draft = drafts[playerId]?.[target.id];
       const previous = explicit || (isIncoming(draft) ? draft : Object.values(pending).reverse()
         .find((record) => isIncoming(record) && record.fromId === target.id));
+      const busy = busyTradePlayerIds(room.game, { previousId: previous?.id, counterPair: [playerId, target.id] });
+      if (busy.has(target.id)) {
+        reply?.({ ok: false, error: `${target.name} 正在与其他掌柜交易中，请稍候再试。` });
+        return;
+      }
+      if (busy.has(playerId)) {
+        reply?.({ ok: false, error: "你当前正有一笔进行中的交易，请先处理完再发起新交易。" });
+        return;
+      }
+      if (!target.isBot && !target.connected && Date.now() - target.disconnectedAt >= offlineGraceMs) {
+        reply?.({ ok: false, error: `${target.name} 暂离，请稍候再试。` });
+        return;
+      }
       const record = createTradeRecord(room, playerId, target.id, trade, {
         previous, reason: reason ?? trade?.reason, counterHistory,
       });
@@ -779,10 +816,9 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
         return;
       }
 
-      if (previous) {
-        delete pending[previous.id];
-        if (draft?.id === previous.id) delete drafts[playerId][target.id];
-      }
+      if (previous) delete pending[previous.id];
+      if (draft) delete drafts[playerId][target.id];
+      if (drafts[target.id]) delete drafts[target.id][playerId];
 
       const proposal = publicGameTrade(room, record);
       store.touch(room);
@@ -803,6 +839,7 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
               room.game.pendingTrades[counterRecord.id] = counterRecord;
               reply?.({ ok: true, proposal, autoCountered: true });
               emitToPlayer(human, "tradeProposal", publicGameTrade(room, counterRecord));
+              emitGameState(room);
               return;
             }
           }
@@ -813,11 +850,13 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
             text: `${target.name} ${decision.counterTrade ? "暂时无法提出还价，婉拒了交易。" : decision.reason}`,
             proposal,
           });
+          emitGameState(room);
           return;
         }
         const applyError = executeTrade(room, record);
         if (applyError) {
           reply?.({ ok: false, error: applyError });
+          emitGameState(room);
           return;
         }
         afterBotNegotiation(room, target, human);
@@ -835,11 +874,52 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       room.game.pendingTrades[record.id] = record;
       emitToPlayer(target, "tradeProposal", proposal);
       reply?.({ ok: true, proposal });
+      emitGameState(room);
     }
 
     onEvent("createTradeProposal", proposeTrade);
     onEvent("proposeTrade", proposeTrade);
     onEvent("counterTrade", proposeTrade);
+
+    onEvent("cancelCounterDraft", ({ tradeId } = {}, reply) => {
+      const room = store.get(socket.data.roomCode);
+      const playerId = socket.data.playerId;
+      if (!room?.game) {
+        reply?.({ ok: false, error: "房间不存在。" });
+        return;
+      }
+      const drafts = activeCounterDrafts(room.game);
+      const playerDrafts = drafts[playerId] || {};
+      if (tradeId != null && !Object.values(playerDrafts).some(({ id }) => id === tradeId)) {
+        reply?.({ ok: false, error: "当前没有可取消的还价。" });
+        return;
+      }
+      delete drafts[playerId];
+      store.touch(room);
+      emitGameState(room);
+      reply?.({ ok: true });
+    });
+
+    onEvent("cancelTradeProposal", ({ tradeId } = {}, reply) => {
+      const room = store.get(socket.data.roomCode);
+      const pending = room?.game?.pendingTrades;
+      const trade = typeof tradeId === "string" && pending && Object.hasOwn(pending, tradeId) && pending[tradeId];
+      if (!trade || trade.fromId !== socket.data.playerId) {
+        reply?.({ ok: false, error: "只有发起方可以撤回尚未处理的交易提议。" });
+        return;
+      }
+      delete pending[trade.id];
+      const proposal = publicGameTrade(room, trade);
+      const target = room.players.find(({ id }) => id === trade.toId);
+      emitToPlayer(target, "tradeResolved", {
+        accepted: false,
+        text: `${proposal.fromName} 撤回了交易提议。`,
+        proposal,
+      });
+      store.touch(room);
+      emitGameState(room);
+      reply?.({ ok: true });
+    });
 
     onEvent("respondTradeProposal", ({ code, tradeId, accepted, countering }, reply) => {
       const room = store.get(code || socket.data.roomCode);
@@ -854,8 +934,9 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
         return;
       }
 
-      const trade = room.game.pendingTrades?.[tradeId];
-      if (!trade) {
+      const pending = room.game.pendingTrades;
+      const trade = typeof tradeId === "string" && pending && Object.hasOwn(pending, tradeId) && pending[tradeId];
+      if (!trade || trade.round !== room.game.round || room.game.phase === "income") {
         reply?.({ ok: false, error: "这笔交易已经失效。" });
         return;
       }
@@ -873,9 +954,9 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
       }
       if (!accepted) {
         if (countering === true) {
-          const drafts = (room.game.counterDrafts ||= {});
+          const drafts = activeCounterDrafts(room.game);
           const incoming = (drafts[playerId] ||= {});
-          incoming[trade.fromId] = trade;
+          incoming[trade.fromId] = { ...trade, updatedAt: Date.now() };
         }
         emitToPlayer(fromPlayer, "tradeResolved", {
           accepted: false,
@@ -885,6 +966,7 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
           proposal,
         });
         reply?.({ ok: true, room: publicRoom(room), game: personalGameState(room, playerId) });
+        emitGameState(room);
         return;
       }
 
@@ -896,6 +978,7 @@ export function registerSocketHandlers(io, store, { offlineGraceMs = 10_000 } = 
           proposal,
         });
         reply?.({ ok: false, error });
+        emitGameState(room);
         return;
       }
 

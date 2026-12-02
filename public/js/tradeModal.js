@@ -30,9 +30,10 @@ const DISTRICT_DOT_COLORS = {
 const cashSteps = [-5, -1, 1, 5];
 let activeCallbacks = {};
 let submittingDraft = null;
-let resumeComposerAfterIncoming = false;
+let resumeComposerAfterIncoming = null;
 let composerAssetKey;
 let respondingToTrade = null;
+let waitingTradeId = null;
 let activeTradeTab = "offer"; // "offer" | "request"
 
 export function initTradeModal(callbacks) {
@@ -55,14 +56,20 @@ export function initTradeModal(callbacks) {
 }
 
 export function markResumeComposerAfterIncoming() {
-  resumeComposerAfterIncoming = true;
+  if (state.tradeDraft.previousTradeId || waitingTradeId) return;
+  resumeComposerAfterIncoming = {
+    draft: state.tradeDraft,
+    title: state.tradeComposerTitle,
+    tab: activeTradeTab,
+  };
 }
 
 export function syncIncomingTrades(pending, { incoming, resolvedId } = {}) {
   const phaseClosed = ["income", "final"].includes(state.game?.phase);
   const source = phaseClosed ? [] : Array.isArray(pending) ? pending : state.incomingTradeQueue;
-  const byId = new Map(source.filter((trade) => trade?.id).map((trade) => [trade.id, trade]));
-  if (!phaseClosed && incoming?.id) byId.set(incoming.id, incoming);
+  const isForMe = (trade) => trade?.id && trade.toId === state.playerId;
+  const byId = new Map(source.filter(isForMe).map((trade) => [trade.id, trade]));
+  if (!phaseClosed && isForMe(incoming)) byId.set(incoming.id, incoming);
   byId.delete(resolvedId);
   const current = state.incomingTrade;
   if (current && byId.has(current.id)) byId.set(current.id, current);
@@ -77,17 +84,31 @@ export function syncIncomingTrades(pending, { incoming, resolvedId } = {}) {
     income.innerHTML = tradeIncomeHtml(request, offer, fromId);
   }
   if (phaseClosed || state.incomingTrade || !state.incomingTradeQueue.length) return;
-  if (tradeModalEl.getAttribute("aria-hidden") === "false") markResumeComposerAfterIncoming();
-  openIncomingTradeModal(state.incomingTradeQueue[0]);
+  const next = state.incomingTradeQueue[0];
+  const answersSubmission = submittingDraft && next.isCounter && next.fromId === submittingDraft.targetId;
+  if (tradeModalEl.getAttribute("aria-hidden") === "false" && !answersSubmission) {
+    markResumeComposerAfterIncoming();
+  }
+  openIncomingTradeModal(next);
 }
 
 export function refreshTradeComposerIfOpen() {
   if (state.incomingTrade || tradeModalEl.getAttribute("aria-hidden") !== "false"
       || ["income", "final"].includes(state.game?.phase)) return;
+  if (waitingTradeId) {
+    if (state.game?.outgoingPendingTrade?.id !== waitingTradeId) closeTradeModal();
+    return;
+  }
+  if (state.tradeDraft.previousTradeId && submittingDraft !== state.tradeDraft
+      && state.game?.activeCounterTradeId !== state.tradeDraft.previousTradeId) {
+    closeTradeModal({ cancelCounter: false });
+    return;
+  }
   const target = getPlayerById(state.tradeDraft.targetId);
   const self = getSelfPlayer();
   const nextKey = JSON.stringify([
     getOtherPlayers().map(({ id, name, color, avatarId }) => [id, name, color, avatarId]),
+    state.game?.busyTradePlayerIds,
     state.game?.cash ?? self?.cash, target?.cash, getPlayerLotIds(self?.id),
     getPlayerLotIds(target?.id), state.game?.placedShops, state.game?.shopCards, state.game?.publicShopHands?.[target?.id],
   ]);
@@ -106,16 +127,25 @@ function peekIncomingTrade() {
   setIncomingTradePeek(true);
 }
 
-export function closeTradeModal() {
-  const wasIncoming = Boolean(state.incomingTrade);
+export function closeTradeModal({ cancelCounter = true, resumeComposer = true } = {}) {
+  const counterId = !state.incomingTrade && !waitingTradeId && state.tradeDraft.previousTradeId;
+  const savedComposer = resumeComposerAfterIncoming;
+  resumeComposerAfterIncoming = null;
+  waitingTradeId = null;
   state.incomingTrade = null;
   setIncomingTradePeek(false);
   tradeModalEl.setAttribute("aria-hidden", "true");
-  if (wasIncoming && resumeComposerAfterIncoming && !["income", "final"].includes(state.game?.phase)) {
-    resumeComposerAfterIncoming = false;
+  const canTrade = state.game && !["income", "final"].includes(state.game.phase);
+  if (counterId) {
+    state.tradeDraft = makeEmptyTradeDraft();
+    if (cancelCounter && canTrade) activeCallbacks.onCancelCounterDraft?.(counterId);
+  }
+  if (savedComposer && resumeComposer && canTrade) {
+    state.tradeDraft = savedComposer.draft;
+    state.tradeComposerTitle = savedComposer.title;
+    activeTradeTab = savedComposer.tab;
     resumeTradeComposer();
   }
-  resumeComposerAfterIncoming = false;
 }
 
 function getOtherPlayers() {
@@ -188,11 +218,19 @@ function counterHistoryHtml({ counterRound, history } = {}) {
 
 export function openTradeComposer(preferredTargetId = null, preselectRequestLotId = null, shopSelection = null) {
   if (state.incomingTrade || !state.game || ["income", "final"].includes(state.game.phase)) return;
+  if (state.game.outgoingPendingTrade) {
+    openWaitingTradeModal(state.game.outgoingPendingTrade);
+    return;
+  }
+  if (state.tradeDraft.previousTradeId === state.game.activeCounterTradeId && state.game.activeCounterTradeId) {
+    resumeTradeComposer();
+    return;
+  }
   const targets = getOtherPlayers();
   if (!targets.length) return;
-  const targetId = preferredTargetId && targets.some((t) => t.id === preferredTargetId)
-    ? preferredTargetId
-    : targets[0].id;
+  const busy = new Set(state.game.busyTradePlayerIds);
+  const available = targets.filter(({ id }) => !busy.has(id));
+  const targetId = (available.find(({ id }) => id === preferredTargetId) || available[0] || targets[0]).id;
   state.tradeDraft = makeEmptyTradeDraft(targetId);
   activeTradeTab = "offer";
   if (targetId === preferredTargetId && Number.isInteger(preselectRequestLotId)) {
@@ -213,7 +251,6 @@ export function openTradeComposerFromCounter(proposal) {
     closeTradeModal();
     return;
   }
-  resumeComposerAfterIncoming = false;
   state.incomingTrade = null;
   setIncomingTradePeek(false);
   activeTradeTab = "offer";
@@ -370,6 +407,10 @@ function renderComposer() {
   const targetPlayer = getPlayerById(state.tradeDraft.targetId) || targets[0];
   if (!selfPlayer || !targetPlayer) return;
 
+  const busy = new Set(state.game?.busyTradePlayerIds);
+  const counterId = state.tradeDraft.previousTradeId;
+  const allBusy = !counterId && targets.every(({ id }) => busy.has(id));
+  const selfBusy = !counterId && busy.has(selfPlayer.id);
   state.tradeDraft.targetId = targetPlayer.id;
   const selfCash = Math.min(TRADE_CASH_LIMIT, state.game?.cash ?? selfPlayer.cash ?? 0);
   const targetCash = Math.min(TRADE_CASH_LIMIT, targetPlayer.cash ?? 0);
@@ -394,11 +435,12 @@ function renderComposer() {
   const targetPills = targets.map((p) => {
     const colorHex = PLAYER_PALETTE[p.color]?.hex || "#888";
     const active = p.id === targetPlayer.id;
+    const isBusy = busy.has(p.id) && !(counterId && active);
     return `
-      <button type="button" class="trade-target-btn${active ? " is-active" : ""}" data-trade-target="${p.id}">
+      <button type="button" class="trade-target-btn${active ? " is-active" : ""}" data-trade-target="${p.id}" ${isBusy || (counterId && !active) ? "disabled" : ""}>
         <span class="trade-dot" style="background:${colorHex}"></span>
         <span class="trade-target-name">${escapeHtml(p.name)}</span>
-        <small>¥${formatMoney(p.cash ?? 5)}</small>
+        ${isBusy ? '<small class="trade-target-status">交易中</small>' : `<small>¥${formatMoney(p.cash ?? 5)}</small>`}
       </button>
     `;
   }).join("");
@@ -435,6 +477,8 @@ function renderComposer() {
     <div class="trade-sticky-top">
       ${counterHistoryHtml(state.tradeDraft)}
       <div class="trade-targets" role="tablist" aria-label="选择交易对象">${targetPills}</div>
+      ${allBusy ? '<p class="trade-busy-note" role="status">其他掌柜都在交易中，请稍候…</p>'
+    : selfBusy ? '<p class="trade-busy-note" role="status">你当前正有一笔进行中的交易，请先处理完再发起新交易。</p>' : ""}
       <div class="trade-toolbar">
         <div class="trade-tabs" role="tablist" aria-label="切换筹码归属">
           <button type="button" class="trade-tab${activeTradeTab === "offer" ? " is-active" : ""}" data-trade-tab="offer" role="tab" aria-selected="${activeTradeTab === "offer"}">
@@ -558,7 +602,10 @@ function updateTabBadges() {
 function updateComposerSummary() {
   const payload = serializeDraft();
   const valid = hasDraftContent(payload);
-  submitTradeButton.disabled = !valid || submittingDraft === state.tradeDraft;
+  const busy = state.game?.busyTradePlayerIds || [];
+  const blocked = !state.tradeDraft.previousTradeId
+    && (busy.includes(state.playerId) || busy.includes(state.tradeDraft.targetId));
+  submitTradeButton.disabled = !valid || blocked || submittingDraft === state.tradeDraft;
   clearTradeDraftButton.disabled = !valid || submittingDraft === state.tradeDraft;
   const pickBtn = tradeBodyEl.querySelector("#startTradeMapPick");
   if (pickBtn) pickBtn.disabled = submittingDraft === state.tradeDraft;
@@ -595,7 +642,7 @@ function updateComposerSummary() {
 async function submitComposerTrade() {
   const draft = state.tradeDraft;
   const payload = serializeDraft();
-  if (submittingDraft || !hasDraftContent(payload)) return;
+  if (submitTradeButton.disabled || submittingDraft || !hasDraftContent(payload)) return;
   const errEl = tradeBodyEl.querySelector("#tradeError");
   if (errEl) errEl.textContent = "";
   submittingDraft = draft;
@@ -619,7 +666,7 @@ async function submitComposerTrade() {
     if (currentError) currentError.textContent = reply?.error || "交易发送失败。";
     return;
   }
-  closeTradeModal();
+  closeTradeModal({ cancelCounter: false, resumeComposer: false });
 }
 
 function incomingSideHtml(side) {
@@ -638,8 +685,46 @@ function incomingSideHtml(side) {
   return parts.length ? `<div class="incoming-pills">${parts.join("")}</div>` : `<span class="summary-empty">无</span>`;
 }
 
+function openWaitingTradeModal(proposal) {
+  waitingTradeId = proposal.id;
+  tradeBodyEl.classList.remove("is-composer");
+  tradeTitleEl.textContent = "报价已发出";
+  tradeFooterEl.hidden = true;
+  tradeBodyEl.innerHTML = `
+    <div class="trade-waiting-card">
+      <strong>正在等待 ${escapeHtml(proposal.toName)} 回应你的报价</strong>
+      <div class="incoming-trade-box">
+        <div class="incoming-col is-give"><div class="trade-side-head">我方给出</div>${incomingSideHtml(proposal.offer)}</div>
+        <div class="incoming-col is-gain"><div class="trade-side-head">我方换回</div>${incomingSideHtml(proposal.request)}</div>
+      </div>
+    </div>
+    <p class="inline-error" id="cancelTradeError" role="status" hidden></p>
+    <div class="incoming-trade-actions">
+      <button class="btn btn-cream" data-peek-outgoing-trade type="button">先看地图</button>
+      <button class="btn btn-coral" data-cancel-outgoing-trade type="button">撤回报价</button>
+    </div>
+  `;
+  tradeBodyEl.querySelector("[data-peek-outgoing-trade]").addEventListener("click", () => closeTradeModal());
+  const cancelButton = tradeBodyEl.querySelector("[data-cancel-outgoing-trade]");
+  cancelButton.addEventListener("click", async () => {
+    cancelButton.disabled = true;
+    const reply = await activeCallbacks.onCancelTradeProposal?.(proposal.id);
+    if (waitingTradeId !== proposal.id || !cancelButton.isConnected) return;
+    if (reply?.ok) {
+      closeTradeModal();
+    } else {
+      cancelButton.disabled = false;
+      const error = tradeBodyEl.querySelector("#cancelTradeError");
+      error.textContent = reply?.error || "撤回报价失败。";
+      error.hidden = false;
+    }
+  });
+  tradeModalEl.setAttribute("aria-hidden", "false");
+}
+
 export function openIncomingTradeModal(proposal) {
   const restoring = state.incomingTrade === proposal && state.incomingTradePeek.active;
+  waitingTradeId = null;
   state.incomingTrade = proposal;
   setIncomingTradePeek(false);
   if (restoring) {

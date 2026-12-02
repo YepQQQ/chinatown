@@ -11,6 +11,7 @@ import {
 } from "../shared/rules.js";
 import { RoomStore, publicRoom } from "../server/roomStore.js";
 import {
+  COUNTER_DRAFT_TTL_MS,
   advanceToNextRound,
   confirmShopPlacementForPlayer,
   cancelShopPlacementConfirmForPlayer,
@@ -714,6 +715,89 @@ test("AI 掌柜按添加顺序循环分配性格并公开标签", () => {
   assert.equal(store.addBotToRoom(room.code).player.aiPersonality, "abacus");
 });
 
+test("联机交易互斥，取消还价、撤回、超时或断线后可继续交易", { timeout: 10000 }, async (t) => {
+  const { createAppServer } = await import("../server/index.js");
+  const { io: ioClient } = await import("socket.io-client");
+  const srv = createAppServer({ port: 0, host: "127.0.0.1" });
+  await srv.start();
+  t.after(() => srv.stop());
+  const url = `http://127.0.0.1:${srv.server.address().port}`;
+  const connect = async () => {
+    const client = ioClient(url, { transports: ["websocket"], reconnection: false });
+    t.after(() => client.close());
+    await once(client, "connect", { signal: AbortSignal.timeout(2000) });
+    return client;
+  };
+  const [a, b, c] = await Promise.all([connect(), connect(), connect()]);
+  const ack = (client, event, payload = {}) => client.timeout(2500).emitWithAck(event, payload);
+  const { room: { code }, selfId: aId } = await ack(a, "createRoom", { nickname: "甲" });
+  const { selfId: bId } = await ack(b, "joinRoom", { code, nickname: "乙" });
+  const { selfId: cId } = await ack(c, "joinRoom", { code, nickname: "丙" });
+  assert.ok((await ack(a, "startGame")).ok);
+
+  const propose = (client, targetId, tradeId) => ack(client, "createTradeProposal", {
+    targetId, trade: { offer: { cash: 1 } }, ...(tradeId ? { tradeId } : {}),
+  });
+  const counter = (client, tradeId) => ack(client, "respondTradeProposal", {
+    tradeId, accepted: false, countering: true,
+  });
+  const nextEvent = (client, event) => once(client, event, { signal: AbortSignal.timeout(2000) });
+  const assertTargetBusy = async (client, targetId, name) => {
+    assert.deepEqual(await propose(client, targetId), {
+      ok: false, error: `${name} 正在与其他掌柜交易中，请稍候再试。`,
+    });
+  };
+
+  const pendingForC = nextEvent(c, "gameState");
+  const { proposal: first } = await propose(a, bId);
+  assert.deepEqual(new Set((await pendingForC)[0].game.busyTradePlayerIds), new Set([aId, bId]));
+  assert.deepEqual((await ack(a, "syncRoom")).game.outgoingPendingTrade, first);
+  assert.deepEqual((await ack(b, "syncRoom")).game.pendingIncomingTrades, [first]);
+  assert.equal((await ack(c, "syncRoom")).game.outgoingPendingTrade, null);
+  await assertTargetBusy(c, bId, "乙");
+  await assertTargetBusy(c, aId, "甲");
+  for (const client of [a, b]) {
+    assert.deepEqual(await propose(client, cId), {
+      ok: false, error: "你当前正有一笔进行中的交易，请先处理完再发起新交易。",
+    });
+  }
+
+  const draftingForC = nextEvent(c, "gameState");
+  assert.equal((await counter(b, first.id)).game.activeCounterTradeId, first.id);
+  assert.deepEqual(new Set((await draftingForC)[0].game.busyTradePlayerIds), new Set([aId, bId]));
+  assert.equal((await ack(a, "syncRoom")).game.outgoingPendingTrade, null);
+  await assertTargetBusy(c, bId, "乙");
+  await assertTargetBusy(c, aId, "甲");
+
+  const draftCancelled = nextEvent(c, "gameState");
+  assert.ok((await ack(b, "cancelCounterDraft", { tradeId: first.id })).ok);
+  assert.deepEqual((await draftCancelled)[0].game.busyTradePlayerIds, []);
+  const { proposal: second } = await propose(c, bId);
+  const settled = await ack(b, "respondTradeProposal", { tradeId: second.id, accepted: true });
+  assert.ok(settled.ok);
+  assert.equal(settled.game.cash, 6);
+  assert.deepEqual(settled.game.busyTradePlayerIds, []);
+
+  const { proposal: third } = await propose(a, bId);
+  assert.equal((await ack(b, "cancelTradeProposal", { tradeId: third.id })).ok, false);
+  const withdrawn = nextEvent(b, "tradeResolved");
+  assert.ok((await ack(a, "cancelTradeProposal", { tradeId: third.id })).ok);
+  assert.deepEqual((await withdrawn)[0], { accepted: false, text: "甲 撤回了交易提议。", proposal: third });
+  assert.deepEqual((await ack(c, "syncRoom")).game.busyTradePlayerIds, []);
+
+  const { proposal: fourth } = await propose(a, bId);
+  assert.ok((await counter(b, fourth.id)).ok);
+  const { game } = srv.store.get(code);
+  game.counterDrafts[bId][aId].updatedAt -= COUNTER_DRAFT_TTL_MS;
+  assert.match((await propose(b, aId, fourth.id)).error, /已经失效/);
+  const { proposal: fifth } = await propose(c, bId);
+  assert.ok(fifth.id);
+  const disconnectResolved = nextEvent(c, "tradeResolved");
+  b.close();
+  assert.equal((await disconnectResolved)[0].proposal.id, fifth.id);
+  assert.deepEqual((await ack(c, "syncRoom")).game.busyTradePlayerIds, []);
+});
+
 test("谈判桌续接还价链并向房间广播喊话和快捷回应", { timeout: 10000 }, async (t) => {
   const { createAppServer } = await import("../server/index.js");
   const { io: ioClient } = await import("socket.io-client");
@@ -790,6 +874,7 @@ test("谈判桌续接还价链并向房间广播喊话和快捷回应", { timeou
   assert.deepEqual((await suppliedPush)[0], supplied.proposal);
   assert.equal(supplied.proposal.counterRound, 1);
   assert.deepEqual(supplied.proposal.history, suppliedHistory);
+  assert.ok((await ack(host, "cancelTradeProposal", { tradeId: supplied.proposal.id })).ok);
 
   const aiPush = once(host, "tradeProposal");
   const aiReply = await ack(host, "proposeTrade", {

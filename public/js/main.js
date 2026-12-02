@@ -543,6 +543,12 @@ function syncView({ room, game } = {}) {
     syncIncomingTrades([]);
     if (previousGame?.phase !== state.game.phase) closeTradeModal();
   }
+  const counterId = state.tradeDraft.previousTradeId;
+  if (state.tradeMapPick.active && counterId && previousGame?.activeCounterTradeId === counterId
+      && state.game.activeCounterTradeId !== counterId) {
+    endTradeMapPick();
+    closeTradeModal({ cancelCounter: false });
+  }
   const nextPhaseKey = `${state.game.round}:${state.game.phase}`;
   let phaseAnimation = null;
   if (nextPhaseKey !== state.lastPhaseKey) {
@@ -750,7 +756,10 @@ function pickTradeLot(lotId) {
     const lots = owner.playerId === state.playerId ? draft.offerLots : draft.requestLots;
     if (lots.has(lotId)) lots.delete(lotId);
     else lots.add(lotId);
-  } else if (!draft.requestLots.size && !Object.keys(draft.requestShops).length && draft.requestCash === 0) {
+  } else if (state.game?.busyTradePlayerIds?.includes(owner.playerId)) {
+    showToast(`${owner.name} 正在与其他掌柜交易中，请稍候再试。`);
+  } else if (!draft.previousTradeId && !draft.requestLots.size
+      && !Object.keys(draft.requestShops).length && draft.requestCash === 0) {
     draft.targetId = owner.playerId;
     draft.requestLots.add(lotId);
     state.tradeComposerTitle = "发起商业谈判";
@@ -918,7 +927,7 @@ function returnToHome(message) {
   clearTimeout(dockReceiveTimer);
   hideLotPopover();
   setDockExpanded(false);
-  closeTradeModal();
+  closeTradeModal({ cancelCounter: false, resumeComposer: false });
   closeInfoModal();
   resetBoardZoom();
   endTradeMapPick();
@@ -1321,12 +1330,23 @@ async function bootstrap() {
       }
       return reply;
     },
-    onCounterTrade: (proposal) => emitAck("respondTradeProposal", {
-      code: state.room.code,
-      tradeId: proposal.id,
-      accepted: false,
-      countering: true,
-    }),
+    onCounterTrade: async (proposal) => {
+      const code = state.room.code;
+      const reply = await emitAck("respondTradeProposal", {
+        code,
+        tradeId: proposal.id,
+        accepted: false,
+        countering: true,
+      });
+      if (reply?.room && state.room?.code === code) syncView({ room: reply.room, game: reply.game });
+      return reply;
+    },
+    onCancelCounterDraft: async (tradeId) => {
+      if (!state.room?.code) return;
+      const reply = await emitAck("cancelCounterDraft", { code: state.room.code, tradeId });
+      if (!reply?.ok) showToast(reply?.error || "取消还价失败。");
+    },
+    onCancelTradeProposal: (tradeId) => emitAck("cancelTradeProposal", { code: state.room.code, tradeId }),
     onRespondTrade: async (tradeId, accepted) => {
       const reply = await emitAck("respondTradeProposal", {
         code: state.room.code,
@@ -1413,7 +1433,7 @@ async function bootstrap() {
       if (state.playerId && (!state.room || state.room.code === room.code)) syncView({ room, game });
     },
     onTradeProposal: (proposal) => {
-      if (!state.game || ["income", "final"].includes(state.game.phase)) return;
+      if (proposal?.toId !== state.playerId || !state.game || ["income", "final"].includes(state.game.phase)) return;
       if (!state.incomingTradeQueue.some(({ id }) => id === proposal.id)) triggerHaptic([18]);
       playSfx("tradeOffer");
       if (state.tradeMapPick.active) {

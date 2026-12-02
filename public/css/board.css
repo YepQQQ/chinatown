@@ -676,15 +676,18 @@
   z-index: 16;
   top: 6px;
   left: 8px;
-  right: 10px;
+  right: 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
   pointer-events: none;
 }
 
 .panda-host {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 46px;
-  height: 46px;
+  position: relative;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   filter: drop-shadow(0 3px 4px #57392452);
@@ -699,32 +702,29 @@
 }
 
 .panda-tip {
-  position: absolute;
-  inset: 3px 0 auto 54px;
-  width: fit-content;
-  max-width: calc(100% - 54px);
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1.5px solid rgba(235, 220, 192, 0.72);
-  border-radius: 15px;
-  background: rgba(255, 252, 244, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  box-shadow: 0 3px 10px rgba(64, 46, 20, 0.14);
+  justify-self: start;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border: 1px solid rgba(226, 205, 169, 0.8);
+  border-radius: 14px;
+  background: rgba(255, 249, 233, 0.89);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 #fff9, 0 2px 7px #52391c24;
   color: #5e4326;
   font-size: clamp(11.5px, 3vw, 13px);
-  font-weight: 900;
-  line-height: 1.25;
+  font-weight: 800;
+  line-height: 1.35;
   text-align: left;
   text-wrap: pretty;
+  overflow-wrap: anywhere;
+  cursor: pointer;
   pointer-events: auto;
-  transition: opacity .35s ease, transform .35s ease;
 }
 
 .ac-panda-bar.is-collapsed .panda-tip {
-  opacity: 0;
-  transform: translateY(-4px);
-  pointer-events: none;
+  display: none;
 }
 
 .ac-panda-bar.is-collapsed .panda-host {
@@ -739,9 +739,31 @@
   inset: -1px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .panda-tip { transition: none; }
+#phaseWaitingPill {
+  position: absolute;
+  z-index: 14;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - clamp(40px, 28%, 104px));
+  padding: 5px 12px;
+  border: 1px solid #e3cda4;
+  border-radius: 18px;
+  background: #fff3d9;
+  box-shadow: inset 0 1px 0 #fffaf0, 0 2px 6px #52391c26;
+  color: #634625;
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
+
+#phaseWaitingPill[hidden] { display: none; }
+#phaseWaitingPill[data-occluded] { visibility: hidden; }
 
 /* Reclaim ~20px of vertical chrome on compact mobile Safari viewports (e.g. 393x664 with URL bar) */
 @media (max-height: 720px) and (max-width: 540px) {

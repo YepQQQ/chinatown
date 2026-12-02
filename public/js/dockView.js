@@ -28,6 +28,17 @@ const pandaBarEl = document.querySelector("#pandaBar");
 const pandaToggleBtn = document.querySelector("#pandaTipToggle");
 const pandaBubbleBtn = document.querySelector("#pandaTipBubble");
 const pandaTipTextEl = document.querySelector("#pandaTipText");
+const boardViewportEl = document.querySelector("#boardViewport");
+const phaseWaitingPill = document.createElement("div");
+phaseWaitingPill.id = "phaseWaitingPill";
+phaseWaitingPill.setAttribute("role", "status");
+phaseWaitingPill.hidden = true;
+
+const waitingOverlayBlockers = [
+  "#pandaTipToggle", "#pandaBar:not(.is-collapsed) .panda-tip",
+  "#phaseBanner", ".board-celebrations", ".board-floating-pills",
+  "#tradeMapPickBar", "#incomingTradePeekBar",
+].join(", ");
 
 let activeDrag = null;
 let dragCallbacks = {};
@@ -36,6 +47,74 @@ let dockAssetsKey;
 let onSummaryAction = null;
 let pandaTipTimer = null;
 let fullDrawerOpen = false;
+
+function positionPhaseWaitingPill() {
+  if (phaseWaitingPill.hidden) return;
+  const viewport = boardViewportEl.getBoundingClientRect();
+  const pill = phaseWaitingPill.getBoundingClientRect();
+  const gap = 8;
+  let top = viewport.top + gap;
+  const blockers = [...boardViewportEl.querySelectorAll(waitingOverlayBlockers)]
+    .filter((element) => !element.hidden && getComputedStyle(element).visibility === "visible")
+    .map((element) => element.getBoundingClientRect())
+    .filter((rect) => rect.height && rect.left < pill.right && rect.right > pill.left)
+    .sort((a, b) => a.top - b.top);
+  for (const rect of blockers) {
+    if (top < rect.bottom + gap && top + pill.height + gap > rect.top) {
+      top = rect.bottom + gap;
+    }
+  }
+  phaseWaitingPill.style.top = `${top - viewport.top}px`;
+  phaseWaitingPill.toggleAttribute("data-occluded", top + pill.height > viewport.bottom - gap);
+}
+
+function initPhaseWaitingPill() {
+  boardViewportEl.append(phaseWaitingPill);
+  const observer = new ResizeObserver(positionPhaseWaitingPill);
+  observer.observe(boardViewportEl);
+  observer.observe(pandaBarEl);
+  observer.observe(phaseWaitingPill);
+  new MutationObserver((records) => {
+    if (records.some(({ target, addedNodes, removedNodes }) =>
+      target === pandaBarEl || target.closest(waitingOverlayBlockers)
+      || [...addedNodes, ...removedNodes].some((node) =>
+        node instanceof Element && (node.matches(waitingOverlayBlockers) || node.querySelector(waitingOverlayBlockers))))) {
+      positionPhaseWaitingPill();
+    }
+  }).observe(boardViewportEl, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["hidden", "class", "style"],
+  });
+}
+
+function getPhaseWaitingStatus(game, players, total) {
+  let label, ready, readyIds;
+  if (game?.phase === "building-draft" && game.buildingConfirmed) {
+    label = "已确认留地";
+    ready = game.buildingReadyCount;
+    readyIds = game.readyPlayerIds;
+  } else if (game?.phase === "shop-draft" && game.shopPlacementConfirmed) {
+    label = "已完成本年";
+    ready = game.shopReadyCount;
+    readyIds = game.shopReadyPlayerIds ?? game.readyPlayerIds;
+  } else if (game?.phase === "income" && game.nextRoundConfirmed) {
+    label = "已同意下一年";
+    ready = game.nextRoundReadyCount;
+    readyIds = game.nextRoundReadyPlayerIds ?? game.readyPlayerIds;
+  } else {
+    return "";
+  }
+  ready ??= readyIds?.length ?? 1;
+  if (ready >= total) return "";
+  const names = readyIds && players
+    .filter(({ id }) => id !== state.playerId && !readyIds.includes(id))
+    .map(({ name }) => name?.trim())
+    .filter(Boolean)
+    .join("、");
+  return `${label}（${ready}/${total}）· 正在等待 ${names || "其他掌柜"}…`;
+}
 
 export function setPandaTipExpanded(expanded) {
   clearTimeout(pandaTipTimer);
@@ -83,6 +162,7 @@ export function setActiveDockTab(tabName) {
 
 export function initDockInteractions(cbs = {}) {
   dragCallbacks = cbs;
+  initPhaseWaitingPill();
   pandaToggleBtn.addEventListener("click", () => {
     setPandaTipExpanded(pandaBarEl.classList.contains("is-collapsed"));
   });
@@ -210,7 +290,11 @@ export function renderDock({
   onOpenFinalModal,
 }) {
   const game = state.game;
-  const totalPlayers = state.room?.players?.length || 3;
+  const players = state.room?.players || [];
+  const totalPlayers = players.length || 3;
+  const waitingStatus = getPhaseWaitingStatus(game, players, totalPlayers);
+  if (phaseWaitingPill.textContent !== waitingStatus) phaseWaitingPill.textContent = waitingStatus;
+  phaseWaitingPill.hidden = !waitingStatus;
   if (!game) return;
 
   const shopCards = game.shopCards || [];
@@ -431,7 +515,7 @@ export function renderDock({
     const keepNeed = game.buildingKeepCount || 4;
     const picked = game.buildingConfirmed ? keepNeed : state.selectedDeedKeeps.size;
     dockStatusLineEl.textContent = game.buildingConfirmed
-      ? `已确认选地 · 等待其他人 (${game.buildingReadyCount}/${totalPlayers})`
+      ? waitingStatus || `已确认留地（${game.buildingReadyCount}/${totalPlayers}）`
       : `本年请保留 ${picked}/${keepNeed} 块地（点地图或卡片）`;
     shortLabel = game.buildingConfirmed ? `${game.buildingReadyCount}/${totalPlayers}` : "确认保留";
     longLabel = game.buildingConfirmed ? `等待他人 ${game.buildingReadyCount}/${totalPlayers}` : `确认保留 ${picked}/${keepNeed}`;
@@ -443,11 +527,8 @@ export function renderDock({
     longLabel = "发商铺中...";
     primaryDisabled = true;
   } else if (game.phase === "shop-draft") {
-    const waitingPlayers = (state.room?.players || [])
-      .filter((p) => !(game.shopReadyPlayerIds || game.readyPlayerIds || []).includes(p.id))
-      .map((p) => p.name);
     if (game.shopPlacementConfirmed) {
-      dockStatusLineEl.textContent = `已确认完成 (${game.shopReadyCount}/${totalPlayers})${waitingPlayers.length ? ` · 等待 ${waitingPlayers.join("、")}` : ""}`;
+      dockStatusLineEl.textContent = waitingStatus || `已确认完成（${game.shopReadyCount}/${totalPlayers}）`;
       shortLabel = `取消 (${game.shopReadyCount}/${totalPlayers})`;
       longLabel = `取消确认 · 等待全员 (${game.shopReadyCount}/${totalPlayers})`;
       primaryDisabled = false;
@@ -463,11 +544,8 @@ export function renderDock({
       longLabel = "完成本年开店";
     }
   } else if (game.phase === "income") {
-    const waitingPlayers = (state.room?.players || [])
-      .filter((p) => !(game.nextRoundReadyPlayerIds || game.readyPlayerIds || []).includes(p.id))
-      .map((p) => p.name);
     dockStatusLineEl.textContent = game.nextRoundConfirmed
-      ? `已同意进入下一年 (${game.nextRoundReadyCount}/${totalPlayers})${waitingPlayers.length ? ` · 等待 ${waitingPlayers.join("、")}` : ""}`
+      ? waitingStatus || `已同意进入下一年（${game.nextRoundReadyCount}/${totalPlayers}）`
       : `第 ${game.round} 年已自动结算，需全体同意进入下一年`;
     shortLabel = game.nextRoundConfirmed
       ? `取消 (${game.nextRoundReadyCount}/${totalPlayers})`
