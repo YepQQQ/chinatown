@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#fffdf6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="唐人街" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>唐人街 · 阳光微缩商业街</title>
+    <!-- 正式发布前将 manifest.webmanifest 的 start_url 恢复成 "/"。 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/lobby.css" />
+    <link rel="stylesheet" href="/css/board.css" />
+    <link rel="stylesheet" href="/css/dock.css" />
+    <link rel="stylesheet" href="/css/modals.css" />
+  </head>
+  <body>
+    <div class="portrait-cabinet">
+      <div class="connection-notice" id="connectionNotice" role="status" hidden></div>
+      <main class="screen" id="titleScreen">
+        <div class="title-stage">
+          <div class="title-tools">
+            <button class="title-audio-button" type="button" data-audio="music" data-audio-icon="true" aria-pressed="true" aria-label="音乐开" title="音乐开">
+              <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M10 17V6l9-2v11M10 9l9-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                <ellipse cx="7" cy="17.5" rx="3.4" ry="2.5" transform="rotate(-18 7 17.5)" fill="currentColor" />
+                <ellipse cx="16" cy="15.5" rx="3.4" ry="2.5" transform="rotate(-18 16 15.5)" fill="currentColor" />
+              </svg>
+              <span class="title-audio-slash" aria-hidden="true"></span>
+            </button>
+            <button class="title-audio-button" type="button" data-audio="sfx" data-audio-icon="true" aria-pressed="true" aria-label="音效开" title="音效开">
+              <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 9h3.5L13 4.5v15L7.5 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" />
+                <path d="M16 9a4.2 4.2 0 0 1 0 6m2.8-8.5a7.7 7.7 0 0 1 0 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+              <span class="title-audio-slash" aria-hidden="true"></span>
+            </button>
+            <div class="test-tools-slot" data-test-tools-slot="title" hidden></div>
+          </div>
+          <header class="title-hero">
+            <span class="title-mote" aria-hidden="true"></span>
+            <span class="title-mote" aria-hidden="true"></span>
+            <span class="title-mote" aria-hidden="true"></span>
+            <h1 id="titleHeading" class="title-logo-heading" tabindex="-1">
+              <img class="title-logo-img" src="/assets/ac_v1/ui/title_logo.webp" alt="唐人街" width="920" height="406" />
+            </h1>
+          </header>
+          <div class="title-actions">
+            <button class="title-action" id="enterGameButton" type="button">开始游戏</button>
+            <button class="title-action" id="titleRulesButton" type="button">玩法规则</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- 掌柜名片 -->
+      <main class="screen" id="homeScreen">
+        <div class="meadow-stage">
+          <div class="courtyard-tools">
+            <button class="courtyard-badge" id="backTitleButton" type="button" aria-label="返回封面" title="返回封面">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+            </button>
+            <div class="courtyard-tools-right">
+              <button class="courtyard-badge" id="openConnectionInfo" type="button" aria-label="联机与桌面安装" title="联机与桌面安装" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a13 13 0 0 1 16 0M7 12a8 8 0 0 1 10 0m-7 4a3 3 0 0 1 4 0m-2 4h.01"/></svg>
+              </button>
+              <button class="title-audio-button" type="button" data-audio="music" data-audio-icon="true" aria-pressed="true" aria-label="音乐开" title="音乐开">
+                <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M10 17V6l9-2v11M10 9l9-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                  <ellipse cx="7" cy="17.5" rx="3.4" ry="2.5" transform="rotate(-18 7 17.5)" fill="currentColor" />
+                  <ellipse cx="16" cy="15.5" rx="3.4" ry="2.5" transform="rotate(-18 16 15.5)" fill="currentColor" />
+                </svg>
+                <span class="title-audio-slash" aria-hidden="true"></span>
+              </button>
+              <button class="title-audio-button" type="button" data-audio="sfx" data-audio-icon="true" aria-pressed="true" aria-label="音效开" title="音效开">
+                <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M4 9h3.5L13 4.5v15L7.5 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" />
+                  <path d="M16 9a4.2 4.2 0 0 1 0 6m2.8-8.5a7.7 7.7 0 0 1 0 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <span class="title-audio-slash" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+          <dialog class="courtyard-info" id="connectionInfo" aria-labelledby="connectionInfoTitle">
+            <form method="dialog">
+              <h2 id="connectionInfoTitle">联机与桌面安装</h2>
+              <button type="submit" class="btn btn-cream btn-xs">关闭</button>
+            </form>
+            <span class="lan-pill" id="lanUrlText" title="同 Wi-Fi 局域网联机地址">联机检测中...</span>
+              <div class="pwa-install-bar" id="pwaInstallBar" hidden>
+                <div class="pwa-install-copy">
+                  <strong>添加到手机桌面 · 全屏无网址栏</strong>
+                  <span id="pwaInstallHint">点右侧按钮一键安装或查看 2 步指南</span>
+                </div>
+                <button class="btn btn-cream btn-xs" id="pwaInstallButton" type="button">桌面全屏</button>
+              </div>
+          </dialog>
+          <section class="ac-home-card">
+            <header class="merchant-preview">
+              <h1>掌柜名片</h1>
+              <div class="portrait-display">
+                <img id="profilePreviewPortrait" class="profile-preview-portrait" src="/assets/ac_v1/avatars/a1.webp" alt="" />
+              </div>
+              <div class="profile-preview-copy">
+                <strong hidden id="profilePreviewName"></strong>
+                <span class="profile-preview-color" id="profilePreviewColor"></span>
+              </div>
+            </header>
+
+            <div class="ac-form">
+              <label class="field-group" for="nicknameInput">
+                <span class="field-label">你的掌柜昵称</span>
+                <div class="input-with-btn">
+                  <input id="nicknameInput" type="text" maxlength="8" autocomplete="off" placeholder="输入昵称" />
+                  <button class="btn btn-cream btn-icon" id="randomNameButton" type="button" title="随机昵称" aria-label="随机昵称">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="4"/>
+                      <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+                      <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+                      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+                      <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+                      <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+                    </svg>
+                  </button>
+                </div>
+              </label>
+
+              <section class="profile-picker" aria-labelledby="homeProfileLabel">
+                <h2 class="field-label" id="homeProfileLabel">选择头像与代表色</h2>
+                <div class="profile-options" id="homeProfileOptions"></div>
+              </section>
+
+              <div class="ac-home-actions">
+                <button class="btn btn-coral btn-lg" id="createRoomButton" type="button">创建牌桌</button>
+                <button class="btn btn-mint btn-lg" id="openJoinRoomButton" type="button">加入房间</button>
+              </div>
+
+              <div class="home-test-actions" id="homeTestActions" hidden>
+                <button class="btn btn-cream" id="quickTestStartButton" type="button">单人测试开局</button>
+                <div class="test-tools-slot" data-test-tools-slot="home"></div>
+              </div>
+
+              <p class="inline-error" id="homeError" aria-live="polite"></p>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- 2. Waiting Room -->
+      <main class="screen" id="waitingScreen">
+        <div class="meadow-stage">
+          <div class="courtyard-tools">
+            <button class="courtyard-badge" id="waitingBackButton" type="button" aria-label="返回名片页" title="返回名片页">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+            </button>
+            <div class="courtyard-tools-right">
+              <button class="courtyard-badge" id="openWaitingProfile" type="button" aria-label="头像与代表色" title="头像与代表色" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg>
+              </button>
+              <button class="title-audio-button" type="button" data-audio="music" data-audio-icon="true" aria-pressed="true" aria-label="音乐开" title="音乐开">
+                <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M10 17V6l9-2v11M10 9l9-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                  <ellipse cx="7" cy="17.5" rx="3.4" ry="2.5" transform="rotate(-18 7 17.5)" fill="currentColor" />
+                  <ellipse cx="16" cy="15.5" rx="3.4" ry="2.5" transform="rotate(-18 16 15.5)" fill="currentColor" />
+                </svg>
+                <span class="title-audio-slash" aria-hidden="true"></span>
+              </button>
+              <button class="title-audio-button" type="button" data-audio="sfx" data-audio-icon="true" aria-pressed="true" aria-label="音效开" title="音效开">
+                <svg class="title-audio-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M4 9h3.5L13 4.5v15L7.5 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" />
+                  <path d="M16 9a4.2 4.2 0 0 1 0 6m2.8-8.5a7.7 7.7 0 0 1 0 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <span class="title-audio-slash" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+          <section class="ac-lobby-card" aria-label="房间等待室">
+            <header class="lobby-head">
+              <div>
+                <h2 class="lobby-title">唐人街牌桌</h2>
+              </div>
+              <div class="room-code-box">
+                <span class="room-code-label">房间号</span>
+                <strong class="room-code-value" id="waitingRoomCode">----</strong>
+                <button class="btn btn-cream btn-xs" id="copyCodeButton" type="button">复制</button>
+                <button class="btn btn-cream btn-xs qr-open" id="openQrJoin" type="button" aria-label="扫码入座" title="扫码入座">
+                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 2h5v5H2zM11 2h5v5h-5zM2 11h5v5H2zM11 11h2v2h3v3h-5m5-6v1"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="lobby-seats" id="waitingPlayers" aria-label="已加入玩家"></div>
+
+
+            <footer class="lobby-footer">
+              <div class="lobby-ai" id="aiDifficulty" role="group" aria-label="AI 风格" hidden>
+                <span>AI 风格</span>
+                <button type="button" data-difficulty="easy">轻松</button>
+                <button type="button" data-difficulty="standard">标准</button>
+                <button type="button" data-difficulty="sharp">老辣</button>
+              </div>
+              <p class="lobby-status" id="waitingStatus" aria-live="polite">邀请朋友或添加 AI 掌柜，凑满 3 人即可开局。</p>
+              <div class="lobby-actions">
+                <button class="btn btn-cream" id="backHomeButton" type="button">返回首页</button>
+                <button class="btn btn-coral" id="startGameButton" type="button" disabled>开始游戏</button>
+                <div class="test-tools-slot" data-test-tools-slot="waiting" hidden></div>
+              </div>
+            </footer>
+          </section>
+        </div>
+      </main>
+
+      <!-- 3. Main Portrait Game Screen (Top HUD + Full-Bleed 2x3 Chinatown Street Board + Bottom Collapsible Dock) -->
+      <main class="screen" id="gameScreen">
+        <div class="ac-game-shell">
+          <!-- Compact 2-Row Portrait Top Bar -->
+          <header class="ac-topbar" aria-label="年份、阶段与玩家状态">
+            <div class="topbar-row-meta">
+              <div class="ac-round-pill" id="roundBadge">
+                <div class="round-line"><strong id="roundLabel">第 1 / 6 年</strong><span class="phase-text" id="phaseChip">选地阶段</span></div>
+                <div class="year-leaf-track" id="yearLeafTrack" aria-label="六年经营进度"></div>
+              </div>
+
+              <div class="topbar-tools">
+                <button class="ac-tool-pill" id="payoutCardButton" type="button" title="收益速查表" aria-label="收益速查表" aria-haspopup="dialog" aria-controls="infoModal">
+                  <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                    <rect x="4.5" y="3.5" width="19" height="24" rx="3" fill="#FFF9E3" stroke="#8D5D2F" stroke-width="2" />
+                    <path d="M9 10h10M9 15h8M9 20h4" stroke="#A16B32" stroke-width="2" stroke-linecap="round" />
+                    <circle cx="23" cy="22" r="7" fill="#F4C656" stroke="#8D5D2F" stroke-width="2" />
+                    <path d="M23 18.5v7" stroke="#8D5D2F" stroke-width="1.8" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <button class="ac-tool-pill" id="infoButton" type="button" title="规则、收益表与对局记录" aria-label="打开账簿"><svg viewBox="0 0 32 32" width="25" height="25" fill="none" aria-hidden="true"><rect x="5" y="3" width="22" height="26" rx="3" fill="#95704C" stroke="#684829" stroke-width="2"/><path d="M10 3v26M14 10h9M14 15h9M14 20h7" stroke="#FFF6DE" stroke-width="2" stroke-linecap="round"/></svg></button>
+                <button class="ac-tool-pill" id="menuButton" type="button" title="设置" aria-label="打开设置菜单" aria-expanded="false" aria-controls="gameMenu"><svg viewBox="0 0 32 32" width="27" height="27" fill="#8B623C" aria-hidden="true"><path d="M13 2h6l1 3.6 2.6 1.1L26 5l4 4-1.7 3.4 1.1 2.6L33 16l-3.6 1-1.1 2.6L30 23l-4 4-3.4-1.7-2.6 1.1L19 30h-6l-1-3.6-2.6-1.1L6 27l-4-4 1.7-3.4L2.6 17-1 16l3.6-1 1.1-2.6L2 9l4-4 3.4 1.7L12 5.6z" transform="translate(0 -1) scale(.94)"/><circle cx="16" cy="15" r="5" fill="#FFF8E8"/></svg></button>
+                <div class="ac-game-menu" id="gameMenu" hidden>
+                  <button class="btn btn-cream btn-xs" type="button" data-audio="music" aria-pressed="true">音乐开</button>
+                  <button class="btn btn-cream btn-xs" type="button" data-audio="sfx" aria-pressed="true">音效开</button>
+                  <button class="menu-leave" id="toggleTestModeButton" type="button">开启测试模式</button>
+                  <button class="menu-leave" id="leaveGameButton" type="button">返回首页</button>
+                </div>
+                <div class="test-tools-slot" data-test-tools-slot="game" hidden></div>
+              </div>
+            </div>
+
+            <div class="topbar-players" id="playersList" aria-label="本局玩家"></div>
+            <div class="table-shout" id="tableShout" role="status" hidden>
+              <span id="tableShoutText"></span>
+              <button type="button" id="tableShoutTrade" hidden>去聊聊</button>
+            </div>
+          </header>
+
+          <!-- Main Vertical Workspace: Full-Width 2x3 Street Board + Bottom Collapsible Card Dock -->
+          <div class="ac-play-body">
+            <section class="ac-board-stage" id="boardViewport" aria-label="唐人街85格微缩沙盘">
+              <canvas id="boardCanvas" aria-label="唐人街2x3六大区85格棋盘"></canvas>
+              <div class="phase-banner" id="phaseBanner" hidden aria-live="polite">
+                <span class="phase-banner-kicker" id="phaseBannerKicker"></span>
+                <strong class="phase-banner-title" id="phaseBannerTitle"></strong>
+              </div>
+              <div class="ac-panda-bar is-collapsed" id="pandaBar">
+                <button class="panda-host" id="pandaTipToggle" type="button" aria-label="熊猫提示" aria-expanded="false" aria-controls="pandaTipBubble"><img src="/assets/ac_v1/props/panda_host.webp" alt="" /></button>
+                <div class="panda-tip" id="pandaTipBubble" inert>
+                  <button id="pandaTipText" type="button" title="收起提示">欢迎来到唐人街，开始经营吧！</button>
+                  <button id="skipPandaGuide" type="button" hidden>跳过</button>
+                </div>
+              </div>
+              <div class="trade-map-pick-bar" id="tradeMapPickBar" hidden>
+                <div class="trade-map-pick-copy">
+                  <strong class="trade-map-pick-title">点选交易地块</strong>
+                  <span id="tradeMapPickCount" aria-live="polite"></span>
+                  <span class="trade-countdown" id="tradeMapPickCountdown" hidden></span>
+                </div>
+                <div class="trade-map-pick-actions">
+                  <button class="btn btn-cream btn-xs" id="cancelTradeMapPick" type="button">取消</button>
+                  <button class="btn btn-mint btn-xs" id="finishTradeMapPick" type="button">完成选地</button>
+                </div>
+              </div>
+              <div class="trade-map-pick-bar incoming-trade-peek-bar" id="incomingTradePeekBar" hidden>
+                <button class="incoming-trade-peek-summary" id="incomingTradePeekSummary" type="button" aria-live="polite" title="点击展开或收起完整报价"></button>
+                <button class="btn btn-mint btn-xs" id="resumeIncomingTrade" type="button">返回处理交易</button>
+              </div>
+              <div class="table-toast" id="tableToast" aria-live="polite" hidden></div>
+              <div class="lot-popover" id="lotPopover" hidden></div>
+            </section>
+
+            <div class="table-talk" id="tableTalk" hidden>
+              <button id="tableTalkToggle" type="button" aria-label="牌桌发言" aria-expanded="false" aria-controls="tableTalkPanel">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a8 7 0 0 1-8 7H9l-4 2 1-4a7 7 0 0 1-2-5 8 7 0 0 1 16 0Z"/><path d="M8 11.5h.01m4 0h.01m4 0h.01"/></svg>
+              </button>
+              <div id="tableTalkPanel" class="table-talk-panel" aria-label="牌桌发言" hidden>
+                <div class="table-reactions" aria-label="快捷回应">
+                  <button type="button" data-reaction="more-cash">加点钱！</button>
+                  <button type="button" data-reaction="deal">爽快成交</button>
+                  <button type="button" data-reaction="thinking">容我想想</button>
+                  <button type="button" data-reaction="no-sell">这地不卖</button>
+                  <button type="button" data-reaction="lets-talk">来聊聊？</button>
+                  <button type="button" data-reaction="nice">好布局！</button>
+                </div>
+                <form id="tableShoutForm" hidden>
+                  <strong>喊一嗓子</strong>
+                  <div class="table-shout-fields">
+                    <select id="tableShoutKind" aria-label="吆喝类型">
+                      <option value="sell-lot">出地</option>
+                      <option value="swap-lot">换地</option>
+                      <option value="want-shop">求购商铺</option>
+                      <option value="sell-shop">出售商铺</option>
+                    </select>
+                    <select id="tableShoutAsset" aria-label="地块或商铺"></select>
+                    <button type="submit">发出</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- Click-away scrim when bottom drawer is expanded -->
+            <div class="dock-scrim" id="dockScrim" hidden></div>
+
+            <aside class="ac-bottom-dock" id="rightDock" aria-label="手牌与操作栏" data-phase="draft" data-expanded="false">
+              <div class="dock-collapsed">
+                <button class="dock-handle" id="dockToggleButton" type="button" aria-expanded="false" aria-controls="deedPopover">
+                  <span class="handle-thumb" id="railSelectedThumb" hidden><img src="" alt="" /></span>
+                  <span class="handle-label" id="railModeTag">地契</span>
+                </button>
+                <div class="rail-bottom-btns">
+                  <button class="btn btn-sky rail-btn" id="startTradeButton" type="button">交易</button>
+                  <button class="btn btn-mint rail-btn" id="primaryActionButton" type="button">确认</button>
+                </div>
+              </div>
+
+              <div class="deed-popover" id="deedPopover" role="group" aria-label="候选地契" hidden></div>
+              <div class="shop-popover" id="shopPopover" role="group" aria-label="手中商铺" hidden>
+                <div class="rail-chip-list" id="railChipList"></div>
+                <button class="shop-pop-more" id="openFullDrawerButton" type="button" title="展开全部手牌与地块">全部</button>
+              </div>
+
+              <!-- Expanded Bottom Sheet Drawer -->
+              <div class="dock-expanded" id="dockDrawer" aria-hidden="true" inert>
+                <div class="drawer-head">
+                  <div class="drawer-heading">
+                    <div class="dock-status-line" id="dockStatusLine">当前手牌</div>
+                    <button class="btn btn-cream btn-xs" id="closeDockDrawerButton" type="button">收起</button>
+                  </div>
+                  <nav class="dock-tabs" aria-label="手牌分类切换">
+                    <button class="dock-tab is-active" data-tab="deeds" type="button">地契</button>
+                    <button class="dock-tab" data-tab="shops" type="button">商铺 <span class="tab-badge" id="shopCountBadge">0</span></button>
+                  </nav>
+                </div>
+
+                <div class="drawer-body" id="dockBody">
+                  <div class="dock-panel is-active" id="deedsPanel">
+                    <div class="card-grid" id="deedsGrid"></div>
+                  </div>
+                  <div class="dock-panel" id="shopsPanel">
+                    <div class="card-grid" id="shopsGrid"></div>
+                  </div>
+                </div>
+
+                <footer class="drawer-foot">
+                  <button class="btn btn-sky drawer-btn" id="drawerTradeButton" type="button">发起自由交易</button>
+                  <button class="btn btn-mint drawer-btn" id="drawerPrimaryButton" type="button">确认</button>
+                </footer>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Floating Drag Ghost when dragging a shop card onto the board -->
+        <div class="drag-ghost" id="dragGhost" hidden><img src="" alt="" /></div>
+      </main>
+
+      <!-- Modals -->
+      <dialog class="qr-join-modal" id="qrJoinModal" aria-labelledby="qrJoinTitle">
+        <h2 id="qrJoinTitle">扫码入座 <span id="qrJoinCode"></span></h2>
+        <div id="qrJoinImage"></div>
+        <input id="qrJoinLink" aria-label="扫码入座链接" readonly />
+        <p id="qrJoinStatus" role="status"></p>
+        <form method="dialog">
+          <button class="btn btn-cream" type="submit">关闭</button>
+          <button class="btn btn-coral" id="copyQrJoin" type="button">复制链接</button>
+        </form>
+      </dialog>
+
+      <dialog class="ledger-modal modal-sm profile-dialog" id="waitingProfileDialog" aria-labelledby="waitingProfileHeading">
+        <header class="modal-head">
+          <h3 id="waitingProfileHeading">头像与代表色</h3>
+          <form method="dialog"><button class="btn btn-cream btn-xs" type="submit">完成</button></form>
+        </header>
+        <div class="modal-body"><div class="profile-options" id="waitingProfileOptions"></div></div>
+      </dialog>
+      <div class="modal-backdrop" id="joinModal" aria-hidden="true">
+        <section class="ledger-modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
+          <header class="modal-head">
+            <div>
+              <h3 id="joinTitle">输入房间号加入</h3>
+            </div>
+            <button class="btn btn-cream btn-xs" data-close-modal="joinModal" type="button">关闭</button>
+          </header>
+          <div class="modal-body">
+            <label class="field-group" for="roomCodeInput">
+              <span class="field-label">4 位房间号</span>
+              <input id="roomCodeInput" class="code-input" maxlength="6" autocomplete="off" placeholder="例如 A8K2" />
+            </label>
+            <p class="inline-error" id="joinError" aria-live="polite"></p>
+          </div>
+          <footer class="modal-foot">
+            <button class="btn btn-cream" data-close-modal="joinModal" type="button">取消</button>
+            <button class="btn btn-coral" id="joinRoomButton" type="button">加入牌桌</button>
+          </footer>
+        </section>
+      </div>
+
+      <div class="modal-backdrop" id="tradeModal" aria-hidden="true">
+        <section class="ledger-modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="tradeTitle">
+          <header class="modal-head">
+            <div class="trade-modal-heading">
+              <h3 id="tradeTitle">发起交易</h3>
+              <span class="trade-countdown" id="tradeCountdown" hidden></span>
+            </div>
+            <button class="btn btn-cream btn-xs" id="closeTradeButton" type="button">关闭</button>
+          </header>
+          <div class="modal-body" id="tradeBody"></div>
+          <footer class="modal-foot" id="tradeFooter">
+            <div class="trade-summary-bar" id="tradeSummaryBar"></div>
+            <button class="btn btn-cream btn-xs" id="clearTradeDraftButton" type="button">清空筹码</button>
+            <button class="btn btn-coral" id="submitTradeButton" type="button">发送交易提议</button>
+          </footer>
+        </section>
+      </div>
+
+      <div class="modal-backdrop" id="infoModal" aria-hidden="true">
+        <section class="ledger-modal modal-md" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+          <header class="modal-head">
+            <div>
+              <h3 id="infoTitle">商号账簿</h3>
+            </div>
+            <button class="btn btn-cream btn-xs" id="closeInfoButton" type="button">关闭</button>
+          </header>
+          <div class="modal-body" id="infoContent"></div>
+        </section>
+      </div>
+
+      <!-- 开发期测试助手 -->
+      <aside class="test-tools" id="testTools" hidden>
+        <button class="test-toggle" id="testToggle" type="button" aria-controls="testPanel">测试</button>
+        <section class="test-panel" id="testPanel" aria-hidden="true">
+          <div class="test-head">
+            <strong>测试工具</strong>
+            <button class="btn btn-cream btn-xs" id="closeTestPanel" type="button">收起</button>
+          </div>
+          <div class="test-grid">
+            <button data-test-action="fillBots" type="button">补满4人</button>
+            <button data-test-action="startGame" type="button">开始游戏</button>
+            <button data-test-action="toShopDraft" type="button">直接发商铺</button>
+            <button data-test-action="placeChain" type="button">3连茶馆</button>
+            <button data-test-action="showcaseBoard" type="button">动森样板局</button>
+            <button data-test-action="settleIncome" type="button">触发年结</button>
+            <button data-test-action="nextRound" type="button">下一年</button>
+            <button data-test-action="jumpToRound" data-round="6" type="button">跳第6年</button>
+            <button data-test-action="finishGame" type="button">最终结算</button>
+            <button data-test-action="audit" type="button">规则自检</button>
+            <button data-test-action="fullAudit" type="button">全流程自检</button>
+          </div>
+          <p class="test-status" id="testStatus">创建房间后可用。</p>
+        </section>
+      </aside>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>

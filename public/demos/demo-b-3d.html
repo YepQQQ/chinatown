@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>路线 B · Three.js 真 3D 微缩唐人街沙盘小样</title>
+  <style>
+    :root {
+      --ink: #3c2d1f;
+      --ink-2: #6e5944;
+      --oak: #c59b62;
+      --cream: #fffdf7;
+      --sans: "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden;
+      font-family: var(--sans);
+      color: var(--ink);
+      background: radial-gradient(circle at 50% 20%, #4b3626, #241811);
+      user-select: none;
+    }
+    .cabinet {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      margin: 0 auto;
+      background: linear-gradient(180deg, #f7ecd6 0%, #eadac0 100%);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    @media (min-width: 540px) {
+      body { display: grid; place-items: center; padding: 12px 0; }
+      .cabinet {
+        width: min(468px, calc(100vw - 24px));
+        height: min(910px, calc(100dvh - 24px));
+        border-radius: 26px;
+        border: 3px solid rgba(226, 196, 146, 0.45);
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.56);
+      }
+    }
+
+    .topbar {
+      flex: none;
+      padding: max(8px, env(safe-area-inset-top)) 10px 7px;
+      background: linear-gradient(180deg, rgba(255,253,247,0.96), rgba(246,235,214,0.96));
+      border-bottom: 1.5px solid rgba(197, 155, 98, 0.4);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 10;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pill {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: #fff9ec;
+      border: 1.5px solid var(--oak);
+      font-size: 11.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .pill .dot {
+      width: 9px; height: 9px; border-radius: 50%; background: #e04d3e;
+    }
+    .tools { display: flex; gap: 5px; }
+    .tbtn {
+      height: 27px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1.5px solid #dcc297;
+      color: var(--ink);
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .tbtn:hover { background: #fff3d2; }
+
+    .players {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .pc {
+      height: 32px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: #fffef9;
+      border: 1.8px solid var(--c);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .pc span:first-child { font-size: 9.5px; font-weight: 800; color: var(--ink-2); }
+    .pc span:last-child { font-size: 11px; font-weight: 900; color: #1b8c60; }
+
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+    #glCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #glCanvas:active { cursor: grabbing; }
+
+    .float-hint {
+      position: absolute;
+      left: 50%;
+      top: 8px;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(48, 34, 20, 0.84);
+      color: #fff8ea;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 6px 16px rgba(32, 20, 8, 0.25);
+    }
+
+    .dock {
+      flex: none;
+      padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, #fffdf7, #f5ead4);
+      border-top: 2px solid var(--oak);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 10;
+    }
+    .shop-bar {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .shop-bar::-webkit-scrollbar { display: none; }
+    .s-btn {
+      flex: none;
+      width: 62px;
+      height: 58px;
+      border-radius: 14px;
+      background: #fff;
+      border: 2px solid #dec499;
+      box-shadow: 0 3px 0 rgba(164, 130, 82, 0.3);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      transition: transform 0.14s, border-color 0.14s;
+    }
+    .s-btn.is-active {
+      background: #fff4d2;
+      border-color: #e89f1c;
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 2px rgba(232, 159, 28, 0.35), 0 3px 0 #b87a0e;
+    }
+    .s-dot {
+      width: 24px; height: 24px; border-radius: 8px;
+      color: #fff; font-weight: 900; font-size: 12px;
+      display: grid; place-items: center;
+    }
+    .s-name { font-size: 10px; font-weight: 800; color: var(--ink); }
+
+    .right-acts {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-left: 7px;
+      border-left: 1.5px dashed rgba(197, 155, 98, 0.45);
+    }
+    .mbtn {
+      width: 72px; height: 28px; border-radius: 11px;
+      font-size: 11px; font-weight: 800; border: 0; cursor: pointer;
+      color: #fff;
+    }
+    .mbtn.cam { background: linear-gradient(180deg, #8ab0ff, #4e77e0); box-shadow: 0 2px 0 #3154b2; }
+    .mbtn.go  { background: linear-gradient(180deg, #74dfa9, #29a977); box-shadow: 0 2px 0 #1b7c56; }
+  </style>
+</head>
+<body>
+  <div class="cabinet">
+    <header class="topbar">
+      <div class="top-row">
+        <div class="pill"><span class="dot"></span>第 3/6 年 · 真 3D 微缩沙盘</div>
+        <div class="tools">
+          <button class="tbtn" id="btnReset" type="button">重置</button>
+          <button class="tbtn" id="btnToA" type="button">看路线A</button>
+        </div>
+      </div>
+      <div class="players">
+        <div class="pc" style="--c:#e05245"><span>老陈·我</span><span>¥18万</span></div>
+        <div class="pc" style="--c:#2aa677"><span>周秀英</span><span>¥14万</span></div>
+        <div class="pc" style="--c:#4378dc"><span>阿明</span><span>¥16万</span></div>
+        <div class="pc" style="--c:#df9b22"><span>阿青</span><span>¥12万</span></div>
+      </div>
+    </header>
+
+    <section class="stage" id="stage">
+      <canvas id="glCanvas"></canvas>
+      <div class="float-hint" id="hint">单指拖动平移 · 滚轮缩放 · 点击空地盖 3D 商铺自动长高进化</div>
+    </section>
+
+    <footer class="dock">
+      <div class="shop-bar" id="shopBar"></div>
+      <div class="right-acts">
+        <button class="mbtn cam" id="btnAngle" type="button">逛街视角</button>
+        <button class="mbtn go" id="btnAutoBuild" type="button">体验升级</button>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module">
+    import * as THREE from "./vendor/three.module.min.js";
+
+    const DISTRICTS = [
+      { id: 1, name: "勿街西区", col: 0, row: 0, color: 0xfae7b4,
+        grid: [[null,1,2,null],[null,3,4,5],[6,7,8,9],[10,11,12,null],[13,14,15,null]] },
+      { id: 2, name: "茶香中街", col: 1, row: 0, color: 0xcbe9cf,
+        grid: [[16,17,18],[19,20,21],[22,23,null],[24,25,null],[26,27,null]] },
+      { id: 3, name: "坚尼东区", col: 0, row: 1, color: 0xc9e1fa,
+        grid: [[28,29,30,null],[31,32,33,null],[34,35,36,null],[null,37,38,39],[null,40,41,42]] },
+      { id: 5, name: "宰也酒巷", col: 1, row: 1, color: 0xfad9b8,
+        grid: [[59,60,null],[61,62,null],[63,64,65],[66,67,68],[null,69,70]] },
+      { id: 4, name: "包厘南坊", col: 0, row: 2, color: 0xf9cfe0,
+        grid: [[43,44,45,46],[47,48,49,50],[51,52,53,54],[null,null,55,56],[null,null,57,58]] },
+      { id: 6, name: "百老汇角", col: 1, row: 2, color: 0xfbe5a4,
+        grid: [[71,72,73,74],[75,76,77,78],[79,80,81,82],[83,84,85,null]] },
+    ];
+
+    const SHOPS = {
+      tea:        { id: "tea",        name: "茶馆", mark: "茶", size: 3, hex: "#289c72", roof: 0x2a8e6b, wall: 0xfff7e4, trim: 0xd9a234 },
+      florist:    { id: "florist",    name: "花店", mark: "花", size: 4, hex: "#d95d8f", roof: 0xdc6896, wall: 0xfff5f8, trim: 0x62b473 },
+      dimsum:     { id: "dimsum",     name: "点心", mark: "点", size: 5, hex: "#df9124", roof: 0xde8224, wall: 0xfff6e2, trim: 0xc94234 },
+      restaurant: { id: "restaurant", name: "饭店", mark: "饭", size: 6, hex: "#d44438", roof: 0xc8382c, wall: 0xfff3df, trim: 0xf2bf42 },
+      jewelry:    { id: "jewelry",    name: "珠宝", mark: "宝", size: 4, hex: "#3d74d6", roof: 0x3b6fd0, wall: 0xf2f7ff, trim: 0xf2c852 },
+    };
+
+    const OWNER_COLORS = { me: 0xe05245, p2: 0x2aa677, p3: 0x4378dc, p4: 0xdf9b22 };
+
+    // 3D world unit: 1 tile = 1.0 x 1.0, gap = 0.08, street = 0.72
+    const STEP = 1.08;
+    const STREET = 0.72;
+    const BLOCK_W = 4 * STEP;
+    const BLOCK_H = 5 * STEP;
+    const TOTAL_W = BLOCK_W * 2 + STREET;
+    const TOTAL_H = BLOCK_H * 3 + STREET * 2;
+    const ORIGIN_X = -TOTAL_W / 2;
+    const ORIGIN_Z = -TOTAL_H / 2;
+
+    const lots = {};
+    const neighbors = new Map();
+    DISTRICTS.forEach((d) => {
+      const bx = ORIGIN_X + d.col * (BLOCK_W + STREET);
+      const bz = ORIGIN_Z + d.row * (BLOCK_H + STREET);
+      d.grid.forEach((row, r) => row.forEach((id, c) => {
+        if (!id) return;
+        lots[id] = { id, d, x: bx + (c + 0.5) * STEP, z: bz + (r + 0.5) * STEP };
+        const nbs = [];
+        [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dr, dc]) => {
+          const nid = d.grid[r + dr]?.[c + dc];
+          if (nid) nbs.push(nid);
+        });
+        neighbors.set(id, nbs);
+      }));
+    });
+
+    // Three.js Renderer + Warm Golden-Hour Diorama Lighting
+    const stageEl = document.getElementById("stage");
+    const canvas = document.getElementById("glCanvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf2e6d0);
+    scene.fog = new THREE.Fog(0xf2e6d0, 34, 58);
+
+    // Low-FOV telephoto tilt-shift miniature lens (instant physical toy-diorama feel!)
+    const camera = new THREE.PerspectiveCamera(28, 1, 0.5, 100);
+    const camTarget = new THREE.Vector3(0, 0, -0.1);
+    const camGoal = { tx: 0, tz: -0.1, dist: 37.5, pitch: 1.06, yaw: 0.08 };
+    const camCur  = { tx: 0, tz: -0.1, dist: 37.5, pitch: 1.06, yaw: 0.08 };
+    let streetView = false;
+
+    // Warm sunlit lighting rig
+    const hemi = new THREE.HemisphereLight(0xfffaf0, 0xd8a878, 1.15);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff2d6, 2.05);
+    sun.position.set(12, 22, 11);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -13;
+    sun.shadow.camera.right = 13;
+    sun.shadow.camera.top = 15;
+    sun.shadow.camera.bottom = -15;
+    sun.shadow.camera.near = 4;
+    sun.shadow.camera.far = 48;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const rimLight = new THREE.DirectionalLight(0xcfe4ff, 0.45);
+    rimLight.position.set(-10, 10, -12);
+    scene.add(rimLight);
+
+    // Helper: crisp canvas-textured lot top number
+    function makeLotTexture(num, bgHex) {
+      const cv = document.createElement("canvas");
+      cv.width = 128; cv.height = 128;
+      const c = cv.getContext("2d");
+      c.fillStyle = "#" + bgHex.toString(16).padStart(6, "0");
+      c.fillRect(0, 0, 128, 128);
+      c.strokeStyle = "rgba(255,255,255,0.75)";
+      c.lineWidth = 8;
+      c.strokeRect(4, 4, 120, 120);
+      c.fillStyle = "rgba(76, 58, 38, 0.85)";
+      c.font = "900 44px -apple-system,sans-serif";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(String(num), 64, 66);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // 1. Thick Architectural Diorama Base Plinth & Recessed 3D Streets
+    const basePlinth = new THREE.Mesh(
+      new THREE.BoxGeometry(TOTAL_W + 1.1, 0.75, TOTAL_H + 1.6),
+      new THREE.MeshStandardMaterial({ color: 0xe6d8be, roughness: 0.78 })
+    );
+    basePlinth.position.set(0, -0.42, -0.15);
+    basePlinth.receiveShadow = true;
+    scene.add(basePlinth);
+
+    const lowerTray = new THREE.Mesh(
+      new THREE.BoxGeometry(TOTAL_W + 1.35, 0.3, TOTAL_H + 1.85),
+      new THREE.MeshStandardMaterial({ color: 0xc29e68, roughness: 0.7 })
+    );
+    lowerTray.position.set(0, -0.92, -0.15);
+    scene.add(lowerTray);
+
+    // Recessed warm slate-asphalt streets
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x6f6860, roughness: 0.86 });
+    const vRoad = new THREE.Mesh(new THREE.BoxGeometry(STREET * 0.88, 0.08, TOTAL_H + 1.2), roadMat);
+    vRoad.position.set(0, -0.02, -0.05);
+    vRoad.receiveShadow = true;
+    scene.add(vRoad);
+
+    const hRoadZ = [ORIGIN_Z + BLOCK_H + STREET / 2, ORIGIN_Z + BLOCK_H * 2 + STREET * 1.5];
+    hRoadZ.forEach((rz) => {
+      const hr = new THREE.Mesh(new THREE.BoxGeometry(TOTAL_W + 1.0, 0.08, STREET * 0.88), roadMat);
+      hr.position.set(0, -0.02, rz);
+      hr.receiveShadow = true;
+      scene.add(hr);
+
+      // Crisp 3D crosswalk bars
+      const barMat = new THREE.MeshStandardMaterial({ color: 0xfffbf0, roughness: 0.65 });
+      for (let i = -1.5; i <= 1.5; i += 1) {
+        for (const dz of [-0.46, 0.46]) {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.18), barMat);
+          b.position.set(i * 0.16, 0.03, rz + dz);
+          scene.add(b);
+        }
+      }
+    });
+
+    // 2. Real 3D Miniature Chinatown Paifang Gateway at North Entrance
+    const paifang = new THREE.Group();
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xcc3a2e, roughness: 0.42 });
+    const jadeRoofMat = new THREE.MeshStandardMaterial({ color: 0x267e5f, roughness: 0.48 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4c24c, roughness: 0.32, metalness: 0.25 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf7efe0, roughness: 0.6 });
+
+    for (const sx of [-0.62, 0.62]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.35, 12), redMat);
+      col.position.set(sx, 0.68, 0);
+      col.castShadow = true;
+      paifang.add(col);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.24), creamMat);
+      base.position.set(sx, 0.1, 0);
+      base.castShadow = true;
+      paifang.add(base);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.18, 0.18), redMat);
+    beam.position.set(0, 1.24, 0);
+    beam.castShadow = true;
+    paifang.add(beam);
+    const roof1 = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.16, 0.46), jadeRoofMat);
+    roof1.position.set(0, 1.44, 0);
+    roof1.castShadow = true;
+    paifang.add(roof1);
+    const roof2 = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.16, 0.34), jadeRoofMat);
+    roof2.position.set(0, 1.62, 0);
+    roof2.castShadow = true;
+    paifang.add(roof2);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.24, 0.22), goldMat);
+    crest.position.set(0, 1.25, 0.04);
+    paifang.add(crest);
+
+    const archLanterns = [];
+    for (const lx of [-0.36, 0.36]) {
+      const l = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf04838, emissive: 0x6b180c, roughness: 0.35 }));
+      l.scale.set(1, 1.25, 1);
+      l.position.set(lx, 1.0, 0);
+      paifang.add(l);
+      archLanterns.push(l);
+    }
+    paifang.position.set(0, 0, ORIGIN_Z - 0.38);
+    scene.add(paifang);
+
+    // Sculpted cute 3D corner trees (minimal & architectural — only 4 total!)
+    function addMiniTree(x, z, pink = false) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.52, 8), new THREE.MeshStandardMaterial({ color: 0x8c5d36, roughness: 0.85 }));
+      trunk.position.y = 0.26;
+      trunk.castShadow = true;
+      g.add(trunk);
+      const leafMat = new THREE.MeshStandardMaterial({ color: pink ? 0xf6a6c1 : 0x6ab35a, roughness: 0.72 });
+      [[0, 0.72, 0, 0.36], [-0.2, 0.62, 0.14, 0.24], [0.2, 0.64, -0.1, 0.25]].forEach(([cx, cy, cz, r]) => {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), leafMat);
+        b.position.set(cx, cy, cz);
+        b.castShadow = true;
+        g.add(b);
+      });
+      g.position.set(x, 0, z);
+      scene.add(g);
+    }
+    addMiniTree(ORIGIN_X + BLOCK_W + STREET + 3.62 * STEP, ORIGIN_Z + 1.2 * STEP, true);
+    addMiniTree(ORIGIN_X + BLOCK_W + STREET + 3.62 * STEP, ORIGIN_Z + 3.8 * STEP, false);
+    addMiniTree(ORIGIN_X + BLOCK_W + STREET + 3.62 * STEP, ORIGIN_Z + BLOCK_H + STREET + 1.4 * STEP, false);
+    addMiniTree(ORIGIN_X + BLOCK_W + STREET + 3.62 * STEP, ORIGIN_Z + BLOCK_H + STREET + 3.9 * STEP, true);
+
+    // 3. All 85 Real 3D Beveled Porcelain Lot Tiles (clickable via Raycaster!)
+    const lotMeshes = [];
+    const lotMeshById = {};
+    const tileGeo = new THREE.BoxGeometry(0.98, 0.18, 0.98);
+    Object.values(lots).forEach((m) => {
+      const sideMat = new THREE.MeshStandardMaterial({ color: m.d.color, roughness: 0.62 });
+      const topMat = new THREE.MeshStandardMaterial({ map: makeLotTexture(m.id, m.d.color), roughness: 0.58 });
+      const mesh = new THREE.Mesh(tileGeo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+      mesh.position.set(m.x, 0.08, m.z);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      mesh.userData.lotId = m.id;
+      scene.add(mesh);
+      lotMeshes.push(mesh);
+      lotMeshById[m.id] = mesh;
+    });
+
+    // Dynamic 3D Group for Pawns, Merged Foundations, Bridges, and Evolved 3D Buildings!
+    const dynamicGroup = new THREE.Group();
+    scene.add(dynamicGroup);
+
+    let owned = {};
+    let placed = {};
+    let selectedShop = "restaurant";
+    const animatedBuildings = [];
+    const steamPuffs = [];
+    const banners = [];
+    const spinningRings = [];
+
+    function resetDemo() {
+      owned = {
+        6: "me", 7: "me", 10: "me", 11: "me", 8: "me", 12: "me",
+        16: "p2", 19: "p2", 20: "p2", 22: "me", 23: "me",
+        28: "me", 29: "me", 31: "me", 32: "me", 34: "me", 35: "me", 36: "me",
+        63: "p3", 64: "p3", 65: "p3", 66: "me", 67: "me",
+        43: "p4", 44: "p4", 48: "p4", 49: "p4", 45: "me",
+        71: "me", 72: "me", 75: "me", 76: "me",
+      };
+      placed = {
+        // 4-chain Complete Florist Flagship
+        6:  { shop: "florist", owner: "me" },
+        7:  { shop: "florist", owner: "me" },
+        10: { shop: "florist", owner: "me" },
+        11: { shop: "florist", owner: "me" },
+        // 3-chain Complete Tea Pavilion
+        16: { shop: "tea", owner: "p2" },
+        19: { shop: "tea", owner: "p2" },
+        20: { shop: "tea", owner: "p2" },
+        // 6-chain Legendary Restaurant Pagoda Landmark!
+        28: { shop: "restaurant", owner: "me" },
+        29: { shop: "restaurant", owner: "me" },
+        31: { shop: "restaurant", owner: "me" },
+        32: { shop: "restaurant", owner: "me" },
+        34: { shop: "restaurant", owner: "me" },
+        35: { shop: "restaurant", owner: "me" },
+        // 2-chain Jewelry
+        63: { shop: "jewelry", owner: "p3" },
+        64: { shop: "jewelry", owner: "p3" },
+        // 3-chain Dimsum
+        43: { shop: "dimsum", owner: "p4" },
+        44: { shop: "dimsum", owner: "p4" },
+        48: { shop: "dimsum", owner: "p4" },
+        // Single starter shop
+        71: { shop: "tea", owner: "me" },
+      };
+      rebuildDynamic3D();
+    }
+
+    function getChains() {
+      const seen = new Set(), out = [];
+      Object.keys(placed).map(Number).sort((a,b) => a - b).forEach((id) => {
+        if (seen.has(id)) return;
+        const p = placed[id];
+        const q = [id], comp = [];
+        seen.add(id);
+        while (q.length) {
+          const cur = q.shift();
+          comp.push(cur);
+          for (const nb of neighbors.get(cur) || []) {
+            if (!seen.has(nb) && placed[nb]?.shop === p.shop && placed[nb]?.owner === p.owner) {
+              seen.add(nb); q.push(nb);
+            }
+          }
+        }
+        // Pick hero lot (highest internal degree + closest to centroid)
+        const set = new Set(comp);
+        const cx = comp.reduce((s, i) => s + lots[i].x, 0) / comp.length;
+        const cz = comp.reduce((s, i) => s + lots[i].z, 0) / comp.length;
+        let heroId = comp[0], best = -1e9;
+        for (const i of comp) {
+          const deg = (neighbors.get(i) || []).filter((n) => set.has(n)).length;
+          const sc = deg * 10 - Math.hypot(lots[i].x - cx, lots[i].z - cz);
+          if (sc > best) { best = sc; heroId = i; }
+        }
+        const info = SHOPS[p.shop];
+        out.push({ ids: comp, set, heroId, shop: info, owner: p.owner, len: comp.length, full: comp.length >= info.size });
+      });
+      return out;
+    }
+
+    function build3DShop(shop, tier, isHero, isFull) {
+      const g = new THREE.Group();
+      const wallMat = new THREE.MeshStandardMaterial({ color: shop.wall, roughness: 0.6 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: shop.roof, roughness: 0.45 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: shop.trim, roughness: 0.38, metalness: 0.15 });
+      const winMat  = new THREE.MeshStandardMaterial({ color: 0xffdf86, emissive: 0x6b4508, roughness: 0.3 });
+
+      // Stories grow physically in 3D as chain evolves: 1 -> 1.5 -> 2 -> 3 stories!!
+      const stories = isHero ? (tier >= 5 ? 3 : tier >= 3 ? 2 : 1) : (tier >= 4 ? 1.35 : 1);
+      const baseW = isHero ? (tier >= 5 ? 0.88 : tier >= 4 ? 0.84 : 0.8) : 0.74;
+      const bodyH = 0.42 * stories;
+
+      // Stepped marble/gold foundation for Tier 4+ hero
+      let y = 0;
+      if (isHero && (tier >= 4 || isFull)) {
+        const step1 = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.12, 0.96), tier >= 5 ? goldMat : creamMat);
+        step1.position.y = 0.06;
+        step1.castShadow = true;
+        step1.receiveShadow = true;
+        g.add(step1);
+        y += 0.12;
+      }
+
+      // Ground-floor shopfront
+      const body1 = new THREE.Mesh(new THREE.BoxGeometry(baseW, 0.44, baseW), wallMat);
+      body1.position.y = y + 0.22;
+      body1.castShadow = true;
+      body1.receiveShadow = true;
+      g.add(body1);
+
+      // Warm glowing shop windows
+      const win1 = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.62, 0.18, baseW + 0.03), winMat);
+      win1.position.y = y + 0.22;
+      g.add(win1);
+
+      // First tier pagoda/awning roof
+      const roof1 = new THREE.Mesh(new THREE.ConeGeometry(baseW * 0.78, 0.28, 4), roofMat);
+      roof1.rotation.y = Math.PI / 4;
+      roof1.position.y = y + 0.56;
+      roof1.castShadow = true;
+      g.add(roof1);
+
+      // Tier 3+ Hero: 2nd Story Pavilion!
+      if (stories >= 2) {
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.76, 0.4, baseW * 0.76), wallMat);
+        b2.position.y = y + 0.74;
+        b2.castShadow = true;
+        g.add(b2);
+        const w2 = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.46, 0.15, baseW * 0.79), winMat);
+        w2.position.y = y + 0.74;
+        g.add(w2);
+        const r2 = new THREE.Mesh(new THREE.ConeGeometry(baseW * 0.64, 0.28, 4), roofMat);
+        r2.rotation.y = Math.PI / 4;
+        r2.position.y = y + 1.06;
+        r2.castShadow = true;
+        g.add(r2);
+      }
+
+      // Tier 5/6 Hero: 3rd Story Grand Chinatown Pagoda Landmark + Fluttering Banners + Golden Halo!
+      if (stories >= 3) {
+        const b3 = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.54, 0.36, baseW * 0.54), redMat);
+        b3.position.y = y + 1.24;
+        b3.castShadow = true;
+        g.add(b3);
+        const r3 = new THREE.Mesh(new THREE.ConeGeometry(baseW * 0.52, 0.34, 4), goldMat);
+        r3.rotation.y = Math.PI / 4;
+        r3.position.y = y + 1.56;
+        r3.castShadow = true;
+        g.add(r3);
+
+        // Twin fluttering 3D merchant banners
+        for (const sx of [-0.46, 0.46]) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 6), goldMat);
+          pole.position.set(sx, y + 0.58, 0.36);
+          g.add(pole);
+          const flag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.02), redMat);
+          flag.position.set(sx + Math.sign(sx) * 0.08, y + 0.9, 0.36);
+          g.add(flag);
+          banners.push(flag);
+        }
+      }
+
+      // Golden Crown Ring for Full Complete Chains!
+      if (isFull && isHero) {
+        const topH = stories >= 3 ? y + 1.88 : (stories >= 2 ? y + 1.32 : y + 0.84);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 20), goldMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = topH;
+        g.add(ring);
+        spinningRings.push(ring);
+      }
+
+      // Shop-specific cute roof finial (e.g. Florist flowers / Jewelry gem / Dimsum steamer)
+      if (!isHero || stories < 3) {
+        const finialY = stories >= 2 ? y + 1.22 : y + 0.72;
+        const finial = new THREE.Mesh(
+          shop.id === "jewelry" ? new THREE.OctahedronGeometry(0.11) : new THREE.SphereGeometry(0.09, 10, 8),
+          trimMat
+        );
+        finial.position.y = finialY;
+        g.add(finial);
+      }
+
+      return g;
+    }
+
+    function rebuildDynamic3D(popLotId = null) {
+      while (dynamicGroup.children.length) dynamicGroup.remove(dynamicGroup.children[0]);
+      animatedBuildings.length = 0;
+      banners.length = 0;
+      spinningRings.length = 0;
+
+      const chains = getChains();
+      const chainByLot = new Map();
+      chains.forEach((c) => c.ids.forEach((id) => chainByLot.set(id, c)));
+
+      // 1. Merged 3D Foundations & Elevated Lantern Bridges for 2+ Chains
+      chains.forEach((c) => {
+        if (c.len < 2) return;
+        const deckMat = new THREE.MeshStandardMaterial({
+          color: c.full ? 0xf6d36c : (c.len >= 4 ? 0xf4e3c1 : 0xfbf4e4),
+          roughness: 0.48,
+        });
+        c.ids.forEach((id) => {
+          const m = lots[id];
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 1.02), deckMat);
+          pad.position.set(m.x, 0.19, m.z);
+          pad.receiveShadow = true;
+          dynamicGroup.add(pad);
+
+          for (const nb of neighbors.get(id) || []) {
+            if (nb > id && c.set.has(nb)) {
+              const nm = lots[nb];
+              const mx = (m.x + nm.x) / 2, mz = (m.z + nm.z) / 2;
+              const horiz = Math.abs(nm.x - m.x) > Math.abs(nm.z - m.z);
+              // Ground fusion bridge
+              const bridge = new THREE.Mesh(
+                new THREE.BoxGeometry(horiz ? 0.36 : 0.88, 0.08, horiz ? 0.88 : 0.36),
+                deckMat
+              );
+              bridge.position.set(mx, 0.19, mz);
+              dynamicGroup.add(bridge);
+
+              // Overhead 3D golden lantern festoon bar
+              const cord = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.025, 0.025, STEP, 6),
+                goldMat
+              );
+              cord.rotation.z = horiz ? Math.PI / 2 : 0;
+              cord.rotation.x = horiz ? 0 : Math.PI / 2;
+              cord.position.set(mx, 0.56, mz);
+              dynamicGroup.add(cord);
+
+              const lantern = new THREE.Mesh(
+                new THREE.SphereGeometry(0.08, 10, 8),
+                new THREE.MeshStandardMaterial({ color: 0xea493a, emissive: 0x5c140a, roughness: 0.3 })
+              );
+              lantern.position.set(mx, 0.48, mz);
+              dynamicGroup.add(lantern);
+            }
+          }
+        });
+      });
+
+      // 2. 3D Miniature Buildings + Glossy Turned-Wood Pawns
+      Object.values(lots).forEach((m) => {
+        const p = placed[m.id];
+        if (p) {
+          const c = chainByLot.get(m.id);
+          const isHero = c.len >= 3 && c.heroId === m.id;
+          const b = build3DShop(SHOPS[p.shop], c.len, isHero, c.full);
+          const baseY = c.len >= 2 ? 0.23 : 0.17;
+          b.position.set(m.x, baseY, m.z);
+          if (popLotId === m.id || (popLotId && c.set.has(popLotId))) {
+            animatedBuildings.push({ obj: b, baseY, start: performance.now() + (popLotId === m.id ? 0 : 90) });
+          }
+          dynamicGroup.add(b);
+        } else if (owned[m.id]) {
+          // Cute glossy 3D board-game pawn
+          const pMat = new THREE.MeshStandardMaterial({ color: OWNER_COLORS[owned[m.id]], roughness: 0.25, metalness: 0.05 });
+          const pg = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.44, 14), pMat);
+          body.position.y = 0.22;
+          body.castShadow = true;
+          pg.add(body);
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), pMat);
+          head.position.y = 0.46;
+          head.castShadow = true;
+          pg.add(head);
+          pg.position.set(m.x + 0.16, 0.17, m.z + 0.16);
+          dynamicGroup.add(pg);
+        }
+      });
+    }
+
+    // Shop picker bar
+    const shopBar = document.getElementById("shopBar");
+    function renderBar() {
+      shopBar.innerHTML = "";
+      Object.values(SHOPS).forEach((s) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "s-btn" + (selectedShop === s.id ? " is-active" : "");
+        b.innerHTML = `<span class="s-dot" style="background:${s.hex}">${s.mark}</span><span class="s-name">${s.name}</span>`;
+        b.onclick = () => { selectedShop = s.id; renderBar(); };
+        shopBar.appendChild(b);
+      });
+    }
+    renderBar();
+    resetDemo();
+
+    function resize() {
+      const w = stageEl.clientWidth, h = stageEl.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    new ResizeObserver(resize).observe(stageEl);
+
+    // Smooth Drag-to-Pan + Click-to-Build Raycast + Wheel Zoom
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let dragState = null;
+
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture?.(e.pointerId);
+      dragState = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!dragState) return;
+      const dx = e.clientX - dragState.x;
+      const dy = e.clientY - dragState.y;
+      if (Math.hypot(e.clientX - dragState.sx, e.clientY - dragState.sy) > 5) dragState.moved = true;
+      if (dragState.moved) {
+        const panSpeed = camCur.dist * 0.0014;
+        camGoal.tx = Math.max(-5, Math.min(5, camGoal.tx - dx * panSpeed));
+        camGoal.tz = Math.max(-8.5, Math.min(8.5, camGoal.tz - dy * panSpeed));
+      }
+      dragState.x = e.clientX;
+      dragState.y = e.clientY;
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      if (!dragState) return;
+      const wasMoved = dragState.moved;
+      dragState = null;
+      if (!wasMoved) {
+        const r = canvas.getBoundingClientRect();
+        pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+        pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(lotMeshes, false);
+        if (hits.length) {
+          const lotId = hits[0].object.userData.lotId;
+          if (!placed[lotId]) {
+            owned[lotId] = "me";
+            placed[lotId] = { shop: selectedShop, owner: "me" };
+            rebuildDynamic3D(lotId);
+            document.getElementById("hint").textContent = `在 #${lotId} 建成 3D「${SHOPS[selectedShop].name}」！相连 3/4/5/6 格自动长高进化`;
+          }
+        }
+      }
+    });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      camGoal.dist = Math.max(12, Math.min(38, camGoal.dist * Math.exp(e.deltaY * 0.0012)));
+    }, { passive: false });
+
+    document.getElementById("btnAngle").onclick = () => {
+      streetView = !streetView;
+      camGoal.pitch = streetView ? 0.62 : 1.06;
+      camGoal.yaw   = streetView ? 0.32 : 0.08;
+      camGoal.dist  = streetView ? 23 : 37.5;
+      document.getElementById("btnAngle").textContent = streetView ? "俯瞰全图" : "逛街视角";
+    };
+    document.getElementById("btnReset").onclick = () => {
+      streetView = false;
+      camGoal.tx = 0; camGoal.tz = -0.1; camGoal.dist = 37.5; camGoal.pitch = 1.06; camGoal.yaw = 0.08;
+      document.getElementById("btnAngle").textContent = "逛街视角";
+      resetDemo();
+    };
+    document.getElementById("btnToA").onclick = () => { location.href = "/demos/demo-a-tabletop.html"; };
+    document.getElementById("btnAutoBuild").onclick = () => {
+      // Build adjacent to Tea or Restaurant to showcase live 3D growth!
+      const candidate = [72, 75, 76, 36, 8, 12, 22, 23].find((id) => !placed[id]);
+      if (candidate) {
+        owned[candidate] = "me";
+        placed[candidate] = { shop: candidate >= 71 ? "tea" : selectedShop, owner: "me" };
+        rebuildDynamic3D(candidate);
+      }
+    };
+
+    // Main 60/120fps 3D animation loop
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const t = now * 0.001;
+
+      camCur.tx += (camGoal.tx - camCur.tx) * 0.14;
+      camCur.tz += (camGoal.tz - camCur.tz) * 0.14;
+      camCur.dist += (camGoal.dist - camCur.dist) * 0.12;
+      camCur.pitch += (camGoal.pitch - camCur.pitch) * 0.1;
+      camCur.yaw += (camGoal.yaw - camCur.yaw) * 0.1;
+
+      camTarget.set(camCur.tx, 0, camCur.tz);
+      const hDist = Math.cos(camCur.pitch) * camCur.dist;
+      camera.position.set(
+        camTarget.x + Math.sin(camCur.yaw) * hDist,
+        Math.sin(camCur.pitch) * camCur.dist,
+        camTarget.z + Math.cos(camCur.yaw) * hDist
+      );
+      camera.lookAt(camTarget);
+
+      // Gentle 3D life: swaying paifang lanterns, fluttering flagship banners, spinning gold crowns
+      archLanterns.forEach((l, i) => { l.position.x = (i === 0 ? -0.36 : 0.36) + Math.sin(t * 2.4 + i) * 0.035; });
+      banners.forEach((f, i) => { f.rotation.y = Math.sin(t * 3.6 + i) * 0.25; });
+      spinningRings.forEach((r) => { r.rotation.z = t * 1.4; r.position.y += Math.sin(t * 3) * 0.0015; });
+
+      // Bouncy 3D building drop & chain upgrade pop
+      for (let i = animatedBuildings.length - 1; i >= 0; i -= 1) {
+        const a = animatedBuildings[i];
+        if (now < a.start) continue;
+        const u = (now - a.start) / 420;
+        if (u >= 1) {
+          a.obj.position.y = a.baseY;
+          a.obj.scale.set(1, 1, 1);
+          animatedBuildings.splice(i, 1);
+        } else {
+          const bounce = Math.sin(u * Math.PI * 2.2) * Math.exp(-u * 3.2);
+          a.obj.position.y = a.baseY + Math.max(0, Math.sin(u * Math.PI) * 0.75);
+          a.obj.scale.set(1 + bounce * 0.16, 1 - bounce * 0.14, 1 + bounce * 0.16);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

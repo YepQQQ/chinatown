@@ -1,0 +1,561 @@
+/* Floating actions, deed popover and shop drawer */
+.dock-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: rgba(40, 30, 18, 0.32);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.dock-scrim[hidden] {
+  display: none;
+}
+
+.ac-bottom-dock {
+  --dock-bottom-inset: max(6px, env(safe-area-inset-bottom));
+  --dock-drawer-height: min(440px, 64vh);
+  --dock-drawer-height: min(440px, 64dvh);
+  --rail-chip-size: clamp(48px, 13vw, 52px);
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 30;
+  padding: 3px 8px var(--dock-bottom-inset);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.dock-collapsed {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-handle,
+.rail-bottom-btns .rail-btn {
+  --button-height: 44px;
+  height: var(--button-height);
+  padding: 0 16px;
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.dock-handle.is-receiving {
+  animation: dock-receive-shop 320ms ease-out both;
+}
+
+@keyframes dock-receive-shop {
+  0%, 100% { transform: scale(1); }
+  42% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 5px rgba(248, 209, 105, .32), 0 0 18px rgba(231, 170, 53, .5);
+  }
+  72% { transform: scale(.96); }
+}
+
+.handle-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 252, 244, 0.95);
+  border: 1px solid #dfcfaf;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+}
+
+.handle-thumb[hidden] {
+  display: none;
+}
+
+.handle-thumb img {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+}
+
+.deed-popover {
+  position: absolute;
+  bottom: calc(50px + var(--dock-bottom-inset));
+  left: 8px;
+  width: min(304px, calc(100% - 16px));
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1.5px solid rgba(196, 158, 108, 0.72);
+  border-radius: 24px;
+  background: rgba(255, 252, 244, 0.44);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  box-shadow: 0 5px 16px rgba(64, 46, 20, 0.14);
+  pointer-events: auto;
+  animation: deed-popover-in 0.16s ease-out;
+}
+
+.shop-popover {
+  position: absolute;
+  bottom: calc(50px + var(--dock-bottom-inset));
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1.5px solid rgba(196, 158, 108, 0.72);
+  border-radius: 22px;
+  background: rgba(255, 252, 244, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 6px 18px rgba(64, 46, 20, 0.16);
+  pointer-events: auto;
+  animation: deed-popover-in 0.16s ease-out;
+}
+
+.shop-pop-more {
+  flex: none;
+  height: 36px;
+  padding: 0 10px;
+  border: 1.5px solid #e2cfa8;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, #fffdf7 0%, #f5e8ce 100%);
+  box-shadow: 0 2px 0 #d5be94;
+  color: #5e4326;
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+@keyframes deed-popover-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.deed-popover[hidden],
+.shop-popover[hidden],
+.rail-chip-list[hidden],
+.rail-bottom-btns .rail-btn[hidden] {
+  display: none;
+}
+
+.deed-chip {
+  min-height: 40px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1.5px solid #dec99f;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fffdf7 0%, #f5e8ce 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 0 #ccb489;
+  color: #5e4326;
+  font-size: 17px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.deed-chip.is-selected {
+  border-color: #4e9a68;
+  background: linear-gradient(180deg, #f1fbf0 0%, #d8f0da 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1.5px rgba(146, 205, 161, 0.55),
+    0 2px 0 #35754b;
+}
+
+.rail-chip-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 2px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.rail-chip-list::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-chip {
+  flex: 0 0 var(--rail-chip-size);
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 0;
+  transition: transform 0.14s ease;
+}
+
+.rail-chip-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--rail-chip-size);
+  height: var(--rail-chip-size);
+  border: 1.5px solid #dfcfaf;
+  border-radius: 50%;
+  background: rgba(255, 252, 244, 0.90);
+  box-shadow: 0 3px 5px rgba(64, 46, 20, 0.20);
+}
+
+.rail-chip:hover:not(:disabled) .rail-chip-art {
+  border-color: #b6976b;
+}
+
+.rail-chip.is-selected .rail-chip-art {
+  border-color: #43b899;
+  background: #e0f5e8;
+  box-shadow: inset 0 0 0 2.5px #43b899, 0 3px 5px rgba(64, 46, 20, 0.20);
+}
+
+.rail-chip img {
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(54, 38, 18, 0.18));
+}
+
+.rail-chip-title {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 3px;
+  border-radius: 6px;
+  background: rgba(255, 252, 244, 0.9);
+  color: var(--ink-dark);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-chip-qty {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  padding: 1px 4px;
+  border: 1px solid #fffdf7;
+  border-radius: 999px;
+  background: #5e4326;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.rail-chip-cap {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 2px 4px;
+  border: 1px solid #fffdf7;
+  border-radius: 999px;
+  background: #305b48;
+  color: #fffdf7;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(72, 46, 12, 0.22);
+}
+
+.rail-chip-cap[data-tier="4"] { background: #285680; }
+.rail-chip-cap[data-tier="5"] { background: #70457c; }
+.rail-chip-cap[data-tier="6"] { background: #914313; }
+
+.rail-empty {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.84);
+  color: var(--ink-mid);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.rail-bottom-btns {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.rail-bottom-btns .rail-btn {
+  min-width: 60px;
+}
+
+.deed-chip:active:not(:disabled),
+.rail-chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.dock-expanded {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: var(--dock-drawer-height);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: linear-gradient(180deg, #fffdf7 0%, #faf2e0 100%);
+  border-top: 2px solid #e6d3ae;
+  border-radius: 26px 26px 0 0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 -12px 32px rgba(68, 48, 22, 0.18);
+  display: flex;
+  flex-direction: column;
+  transform: translateY(105%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.ac-bottom-dock[data-drawer-open="true"] .dock-expanded {
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deed-popover { animation: none; }
+  .dock-handle.is-receiving { animation: none; }
+  .dock-expanded,
+  .deed-chip,
+  .rail-chip {
+    transition: none;
+  }
+}
+
+.drawer-head {
+  padding: 12px 14px 8px;
+  border-bottom: 1.5px solid rgba(197, 159, 103, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dock-status-line {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-mid);
+  line-height: 1.3;
+}
+
+.dock-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--cream-muted);
+}
+
+.dock-tab {
+  height: 30px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-mid);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.14s, color 0.14s;
+}
+
+.dock-tab.is-active {
+  background: #fff;
+  color: var(--ink-dark);
+  box-shadow: 0 2px 6px rgba(68, 48, 22, 0.12);
+}
+
+.tab-badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--coral-mid);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+}
+
+.dock-panel {
+  display: none;
+}
+
+.dock-panel.is-active {
+  display: block;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.deed-card,
+.shop-card {
+  padding: 9px 6px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fff, #faf3e4);
+  border: 2px solid var(--oak-light);
+  box-shadow: 0 3px 0 rgba(168, 136, 90, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  text-align: center;
+  transition: transform 0.14s, border-color 0.14s;
+}
+
+.deed-card:hover:not(:disabled),
+.shop-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--gold-mid);
+}
+
+.deed-card.is-selected,
+.shop-card.is-selected {
+  background: linear-gradient(180deg, #fffdf2, #ffefc2);
+  border-color: var(--gold-mid);
+  box-shadow: 0 0 0 2px rgba(240, 178, 45, 0.4), 0 3px 0 var(--gold-deep);
+}
+
+.deed-district {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.deed-number {
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--ink-dark);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.deed-card.is-selected .deed-number {
+  color: #a85e00;
+}
+
+.deed-flag {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 9.5px;
+  font-weight: 800;
+  background: var(--cream-warm);
+  color: var(--ink-mid);
+}
+
+.deed-card.is-selected .deed-flag {
+  background: var(--gold-mid);
+  color: #fff;
+}
+
+.shop-card-name {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--ink-dark);
+}
+
+.shop-card-art {
+  width: 58px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+}
+
+.shop-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 4px rgba(54, 38, 18, 0.2));
+}
+
+.shop-card-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.shop-card-qty {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.shop-card-cap {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  padding: 2px 5px;
+  border: 1px solid #fffdf7;
+  border-radius: var(--radius-pill);
+  background: #305b48;
+  color: #fffdf7;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.shop-card-cap[data-tier="4"] { background: #285680; }
+.shop-card-cap[data-tier="5"] { background: #70457c; }
+.shop-card-cap[data-tier="6"] { background: #914313; }
+
+.dock-empty {
+  grid-column: 1 / -1;
+  padding: 24px 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.drawer-foot {
+  padding: 10px 14px;
+  border-top: 1.5px solid rgba(197, 159, 103, 0.32);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.drawer-btn {
+  --button-height: 44px;
+  height: var(--button-height);
+  padding: 0 16px;
+  font-size: 15px;
+}

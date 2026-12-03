@@ -1,0 +1,60 @@
+:root {
+  /* Warm Sunlit Miniature Chinatown & Cozy Tabletop Palette */
+  --table-wood-top: #3e2c20;
+  --table-wood-bot: #261912;
+
+  --street-light: #efe5d2;
+  --street-base: #dfd2bc;
+  --street-deep: #c5b498;
+
+  --cream-pure: #fffdf8;
+  --cream-soft: #fff8ea;
+  --cream-warm: #f6ecd8;
+  --cream-muted: #eadec6;
+
+  --oak-light: #ddc296;
+  --oak-mid: #c39b62;
+  --oak-deep: #8f6938;
+
+  --ink-dark: #403022;
+  --ink-mid: #6b5642;
+  --ink-muted: #927d68;
+
+  --coral-top: #ff9a8b;
+  --coral-mid: #e6594b;
+  --coral-deep: #ba392c;
+
+  --mint-top: #7ee3b3;
+  --mint-mid: #2fb381;
+  --mint-deep: #1d875f;
+
+  --sky-top: #98b8ff;
+  --sky-mid: #577fe6;
+  --sky-deep: #375cbe;
+
+  --gold-top: #ffe27a;
+  --gold-mid: #efb12b;
+  --gold-deep: #bc7d0c;
+
+  --emerald-mid: #1c8e63;
+  --crimson-mid: #cc4436;
+
+  --shadow-soft: 0 8px 22px rgba(48, 34, 16, 0.16);
+  --shadow-float: 0 14px 34px rgba(40, 28, 12, 0.24);
+  --radius-pill: 999px;
+  --radius-lg: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+
+  --font-sans: "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --font-display: "PingFang SC", "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", -apple-system, sans-serif;
+}
+
+/* Animal Crossing NookPhone art direction */
+:root {
+  --table-wood-top: #a7754c; --table-wood-bot: #68442e;
+  --cream-pure: #fffdf7; --cream-soft: #fbf6e9; --cream-warm: #f4e9d1; --cream-muted: #e9dcc2;
+  --oak-light: #d2b58d; --oak-mid: #b68756; --oak-deep: #8c5f32;
+  --ink-dark: #5e4326; --ink-mid: #6b4f2e; --ink-muted: #927957;
+  --coral-mid: #e86f63; --mint-mid: #56bea1; --sky-mid: #6e90ee; --gold-mid: #e8b03c;
+}

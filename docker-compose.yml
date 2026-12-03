@@ -1,9 +1,12 @@
+name: chinatown
+
 services:
   chinatown:
     build: .
     container_name: chinatown-game
     restart: unless-stopped
     environment:
-      PORT: "${PORT:-4174}"
+      PORT: "${PORT:-4288}"
+      DISABLE_TEST_MODE: "${DISABLE_TEST_MODE:-1}"
     ports:
-      - "${PORT:-4174}:${PORT:-4174}"
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-4288}:${PORT:-4288}"
