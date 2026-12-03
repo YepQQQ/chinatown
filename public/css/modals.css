@@ -635,6 +635,31 @@
   color: #245a2f;
 }
 
+.incoming-pill.is-lot-link {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: transform 0.12s, background-color 0.12s, border-color 0.12s;
+}
+
+.incoming-pill.is-lot-link:hover {
+  background: #fff4d8;
+  border-color: #c8964c;
+}
+
+.incoming-pill.is-lot-link:active {
+  transform: scale(0.96);
+}
+
+.trade-modal-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
 .incoming-trade-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -948,17 +973,25 @@
 
 .inspector-head {
   justify-content: space-between;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.inspector-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
 }
 
 .inspector-identity {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 160px;
 }
 
 .inspector-head .btn {
-  --button-height: 40px;
+  --button-height: 34px;
   flex: none;
   white-space: nowrap;
 }
@@ -1587,6 +1620,22 @@
 .trade-income-gain { background: #e0eedc; color: #365c43; }
 .trade-income-loss { background: #fae2dc; color: #8a473e; }
 .trade-income-flat { background: #eee6dc; color: #695748; }
+.trade-income-warn { background: #fbe9c8; color: #844e12; }
+
+.trade-cluster-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed #dfc8a0;
+}
+
+.trade-cluster-hints strong {
+  width: 100%;
+  font-size: 11px;
+  color: #7b5d3b;
+}
 
 .trade-reason, .trade-history {
   margin: 0;

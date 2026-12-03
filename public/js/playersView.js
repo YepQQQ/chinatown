@@ -13,12 +13,10 @@ const leafSvg = `<svg viewBox="0 0 24 24" aria-hidden="true">
 
 const reactions = new Map();
 const holdDelay = 360;
-const doubleClickDelay = 340;
 let lockedPlayerId = null;
 let lockedRoomCode = null;
 let highlightButton = null;
 let highlightName = null;
-let pendingInspection = null;
 let playerPress = null;
 
 function attachReaction(card, playerId) {
@@ -97,16 +95,15 @@ export function syncHighlightedPlayerCards() {
   }
 }
 
-function setTerritoryLock(playerId) {
+export function isTerritoryLocked(playerId) {
+  return lockedPlayerId === playerId && lockedRoomCode === state.room?.code;
+}
+
+export function setTerritoryLock(playerId) {
   lockedPlayerId = lockedPlayerId === playerId ? null : playerId;
   lockedRoomCode = lockedPlayerId === null ? null : state.room?.code;
   state.highlightedPlayerId = lockedPlayerId;
   syncHighlightedPlayerCards();
-}
-
-function cancelInspection() {
-  clearTimeout(pendingInspection?.timer);
-  pendingInspection = null;
 }
 
 function cancelPress() {
@@ -124,7 +121,6 @@ function bindPlayerCard(btn, player, onInspectPlayer) {
   };
   btn.addEventListener("click", (event) => {
     if (event.detail === 0) {
-      cancelInspection();
       inspect();
       return;
     }
@@ -133,21 +129,7 @@ function bindPlayerCard(btn, player, onInspectPlayer) {
       event.preventDefault();
       return;
     }
-    const roomCode = state.room?.code;
-    if (pendingInspection?.id === id && pendingInspection.roomCode === roomCode) {
-      cancelInspection();
-      setTerritoryLock(id);
-      return;
-    }
-    cancelInspection();
-    const phase = state.game?.phase;
-    pendingInspection = {
-      id, roomCode,
-      timer: setTimeout(() => {
-        pendingInspection = null;
-        if (state.screen === "game" && roomCode === state.room?.code && phase === state.game?.phase) inspect();
-      }, doubleClickDelay),
-    };
+    inspect();
   });
 
   btn.addEventListener("pointerdown", (event) => {
@@ -159,7 +141,6 @@ function bindPlayerCard(btn, player, onInspectPlayer) {
       timer: setTimeout(() => {
         if (!btn.isConnected) return;
         suppressClick = true;
-        cancelInspection();
         setTerritoryLock(id);
       }, holdDelay),
     };
@@ -272,6 +253,15 @@ export function renderPlayersRail({ onInspectPlayer }) {
       status.title = ready ? "已就绪" : "思考中";
       status.setAttribute("aria-label", status.title);
       btn.appendChild(status);
+    }
+
+    if (player.connected !== false && handCount > 0 && !["income", "final"].includes(game?.phase)) {
+      const handPill = document.createElement("span");
+      handPill.className = "player-hand-pill";
+      handPill.textContent = `${handCount}牌`;
+      handPill.title = `手中商铺 ${handCount} 张`;
+      handPill.setAttribute("aria-label", `手中商铺 ${handCount} 张`);
+      btn.appendChild(handPill);
     }
 
     bindPlayerCard(btn, player, onInspectPlayer);

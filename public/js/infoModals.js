@@ -160,7 +160,7 @@ export function openRulesAndLogModal(initialTab = "rules") {
 }
 
 export function openPlayerInspectorModal(player, callbacks = {}) {
-  const { onTradeWith } = callbacks;
+  const { onTradeWith, isTerritoryHighlighted, onToggleTerritoryHighlight } = callbacks;
   const game = state.game;
   const lots = getPlayerLotIds(player.id);
   const handCards = game?.publicShopHands?.[player.id] || [];
@@ -217,6 +217,7 @@ export function openPlayerInspectorModal(player, callbacks = {}) {
     : emptySectionHtml;
 
   const placedCount = playerChains.reduce((sum, row) => sum + row.lotIds.length, 0);
+  const highlighted = Boolean(isTerritoryHighlighted?.(player.id));
 
   const html = `
     <div class="inspector-head">
@@ -227,9 +228,14 @@ export function openPlayerInspectorModal(player, callbacks = {}) {
           <span class="inspector-sub">名下 ${lots.length} 块地 · 已开 ${placedCount} 格店铺</span>
         </div>
       </div>
-      ${player.id !== state.playerId && game?.phase !== "final"
-        ? `<button class="btn btn-mint btn-xs" id="inspectTradeBtn" type="button">向 TA 发起交易</button>`
-        : ""}
+      <div class="inspector-actions">
+        ${onToggleTerritoryHighlight && lots.length
+          ? `<button class="btn ${highlighted ? "btn-gold" : "btn-cream"} btn-xs" id="inspectHighlightBtn" type="button">${highlighted ? "取消高亮" : "高亮领地"}</button>`
+          : ""}
+        ${player.id !== state.playerId && game?.phase !== "final" && !state.incomingTrade
+          ? `<button class="btn btn-mint btn-xs" id="inspectTradeBtn" type="button">向 TA 发起交易</button>`
+          : ""}
+      </div>
     </div>
 
     <div class="inspector-metrics">
@@ -269,6 +275,10 @@ export function openPlayerInspectorModal(player, callbacks = {}) {
     html,
     { type: "inspector", playerId: player.id, callbacks },
   );
+  infoContentEl.querySelector("#inspectHighlightBtn")?.addEventListener("click", () => {
+    onToggleTerritoryHighlight?.(player.id);
+    closeInfoModal();
+  });
   infoContentEl.querySelector("#inspectTradeBtn")?.addEventListener("click", () => {
     closeInfoModal();
     onTradeWith?.(player.id);

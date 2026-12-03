@@ -515,6 +515,9 @@ export function personalGameState(room, playerId) {
   );
   const outgoing = pendingTrades.find((trade) => trade.fromId === playerId);
   const counterDraft = Object.values(activeCounterDrafts(room.game)[playerId] || {})[0];
+  const activeCounterRemainingMs = counterDraft
+    ? Math.max(0, counterDraft.updatedAt + COUNTER_DRAFT_TTL_MS - Date.now())
+    : 0;
 
   return {
     round: room.game.round,
@@ -523,6 +526,7 @@ export function personalGameState(room, playerId) {
     busyTradePlayerIds: [...busyTradePlayerIds(room.game)],
     outgoingPendingTrade: outgoing ? publicGameTrade(room, outgoing) : null,
     activeCounterTradeId: counterDraft?.id ?? null,
+    activeCounterRemainingMs,
     pendingIncomingTrades: pendingTrades
       .filter((trade) => trade.toId === playerId)
       .map((trade) => publicGameTrade(room, trade)),

@@ -32,7 +32,14 @@ import {
 import { renderProfileOptions, renderProfilePreview, renderWaitingRoom } from "./lobbyView.js";
 import { tradeSideText } from "/shared/rules.js";
 import { connectSocket, emitAck, fetchNetworkInfo } from "./network.js";
-import { getPlayerAvatarId, renderPlayersRail, showPlayerReaction, syncHighlightedPlayerCards } from "./playersView.js";
+import {
+  getPlayerAvatarId,
+  isTerritoryLocked,
+  renderPlayersRail,
+  setTerritoryLock,
+  showPlayerReaction,
+  syncHighlightedPlayerCards,
+} from "./playersView.js";
 import {
   escapeHtml,
   getOwnedLotMap,
@@ -57,8 +64,10 @@ import {
   openTradeComposer,
   refreshTradeComposerIfOpen,
   syncIncomingTrades,
+  syncTradeCounterClock,
   resumeTradeComposer,
   suspendTradeComposer,
+  updateCounterCountdownUI,
 } from "./tradeModal.js";
 
 const screens = {
@@ -95,6 +104,7 @@ const incomingTradePeekBar = document.querySelector("#incomingTradePeekBar");
 const incomingTradePeekSummary = document.querySelector("#incomingTradePeekSummary");
 const tradeMapPickBar = document.querySelector("#tradeMapPickBar");
 const tradeMapPickCount = document.querySelector("#tradeMapPickCount");
+const playBodyEl = document.querySelector(".ac-play-body");
 const roomStatusBanner = document.querySelector("#connectionNotice") || document.createElement("div");
 roomStatusBanner.id = "connectionNotice";
 roomStatusBanner.className = "room-status-banner";
@@ -621,9 +631,18 @@ function syncView({ room, game } = {}) {
       syncHighlightedPlayerCards();
       openPlayerInspectorModal(player, {
         onTradeWith: (targetId) => openTradeComposer(targetId),
+        isTerritoryHighlighted: isTerritoryLocked,
+        onToggleTerritoryHighlight: (targetId) => setTerritoryLock(targetId),
       });
     },
   });
+  syncTradeCounterClock(state.game);
+  if (state.tradeMapPick.active && state.tradeDraft.previousTradeId
+      && state.game?.activeCounterTradeId !== state.tradeDraft.previousTradeId) {
+    endTradeMapPick({ reopen: false });
+    closeTradeModal({ cancelCounter: false, resumeComposer: false });
+    showToast("还价已超时，议价锁已释放");
+  }
   renderBoardState();
   renderTableTalk();
   renderDockWithHandlers();
@@ -700,21 +719,36 @@ async function placeShopOnLot(lotId, shopId) {
   syncView({ room: reply.room, game: reply.game });
 }
 
+function syncTradeMapMode() {
+  if (!playBodyEl) return;
+  const mode = state.incomingTradePeek.active && state.incomingTrade
+    ? "peek"
+    : state.tradeMapPick.active
+      ? "pick"
+      : "";
+  if (mode) playBodyEl.dataset.tradeMapMode = mode;
+  else delete playBodyEl.dataset.tradeMapMode;
+}
+
 function renderIncomingTradePeekBar() {
   const proposal = state.incomingTrade;
   const visible = Boolean(proposal && state.incomingTradePeek.active);
   incomingTradePeekBar.hidden = !visible;
+  if (!visible) incomingTradePeekBar.classList.remove("is-expanded");
   incomingTradePeekSummary.textContent = visible
-    ? `${proposal.fromName} 发来交易提议：${tradeSideText(proposal.offer)} ⇄ ${tradeSideText(proposal.request)}`
+    ? `${proposal.fromName}：${tradeSideText(proposal.offer)} ⇄ ${tradeSideText(proposal.request)}`
     : "";
+  syncTradeMapMode();
 }
 
 function renderTradeMapPickBar() {
   tradeMapPickBar.hidden = !state.tradeMapPick.active;
   if (state.tradeMapPick.active) {
     const { offerLots, requestLots } = state.tradeDraft;
-    tradeMapPickCount.textContent = `我方已选 ${offerLots.size} 块 · 对方已选 ${requestLots.size} 块`;
+    tradeMapPickCount.textContent = `我方 ${offerLots.size} · 对方 ${requestLots.size}`;
   }
+  syncTradeMapMode();
+  updateCounterCountdownUI();
 }
 
 function beginTradeMapPick() {
@@ -931,6 +965,8 @@ function returnToHome(message) {
   closeInfoModal();
   resetBoardZoom();
   endTradeMapPick();
+  syncTradeCounterClock(null);
+  syncTradeMapMode();
   clearActiveSeat();
   renderProfileOptions(homeProfileOptions);
   renderProfilePreview(nicknameInput.value);
@@ -1222,6 +1258,9 @@ function bindEvents() {
   });
   document.querySelector("#payoutCardButton").addEventListener("click", openPayoutCardModal);
 
+  incomingTradePeekSummary.addEventListener("click", () => {
+    if (!incomingTradePeekBar.hidden) incomingTradePeekBar.classList.toggle("is-expanded");
+  });
   document.querySelector("#resumeIncomingTrade").addEventListener("click", () => {
     if (state.incomingTradePeek.active && state.incomingTrade) openIncomingTradeModal(state.incomingTrade);
   });
@@ -1304,12 +1343,16 @@ async function bootstrap() {
   }).observe(infoModalEl, { attributes: true, attributeFilter: ["aria-hidden"] });
   initTradeModal({
     onMapPick: beginTradeMapPick,
+    onLocateLot: (lotId) => locateLotOnBoard(lotId),
+    onCounterExpired: () => showToast("还价已超时，议价锁已释放"),
     onIncomingTradePeekChange: () => {
       if (state.incomingTradePeek.active) {
         resetBoardZoom();
         hideLotPopover();
+        setDockExpanded(false);
       }
       renderIncomingTradePeekBar();
+      renderBoardState();
     },
     onSubmitTrade: async ({ targetId, trade, counterHistory }) => {
       const reply = await emitAck("createTradeProposal", {

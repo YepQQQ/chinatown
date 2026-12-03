@@ -70,6 +70,8 @@ let dpr = 2;
 
 let staticCanvas = null;
 let collapsedDock = null;
+let incomingTradePeekBarEl = null;
+let tradeMapPickBarEl = null;
 let overviewButton = null;
 let celebrationRail = null;
 
@@ -145,17 +147,24 @@ function visibleRect(element) {
   return rect.width && rect.height && getComputedStyle(element).visibility === "visible" ? rect : null;
 }
 
+function measureBottomOverlap(viewport, rect) {
+  if (!viewport || !rect || rect.left >= viewport.right || rect.right <= viewport.left) return 0;
+  return Math.max(0, Math.min(viewport.bottom, rect.bottom) - Math.max(viewport.top, rect.top));
+}
+
 function getSafeBoardRect() {
   const viewport = viewportEl?.getBoundingClientRect();
-  const dock = visibleRect(collapsedDock);
+  const dockRect = collapsedDock && !collapsedDock.hidden ? collapsedDock.getBoundingClientRect() : null;
+  const dock = dockRect && dockRect.width && dockRect.height ? dockRect : null;
   // On narrow stages, short-distance touch adjustment can otherwise select the panda over a wood sign.
   const narrowStageInset = viewW <= 260 ? 50 : 4;
   const topInset = Math.min(narrowStageInset, viewH / 2);
-  let dockOverlap = 0;
-  if (viewport && dock && dock.left < viewport.right && dock.right > viewport.left) {
-    dockOverlap = Math.max(0, Math.min(viewport.bottom, dock.bottom) - Math.max(viewport.top, dock.top));
-  }
-  const botInset = dockOverlap + 4;
+  const bottomOverlap = Math.max(
+    measureBottomOverlap(viewport, dock),
+    measureBottomOverlap(viewport, visibleRect(incomingTradePeekBarEl)),
+    measureBottomOverlap(viewport, visibleRect(tradeMapPickBarEl)),
+  );
+  const botInset = bottomOverlap + 4;
   const available = Math.max(1, viewH - topInset - botInset);
   return {
     safeCenterX: viewW / 2,
@@ -273,8 +282,24 @@ function drawDraftAdjacencyStar(x, y, radius, own, draftTheme) {
   ctx.stroke();
 }
 
+function getTradeFocusIds() {
+  if (state.incomingTradePeek?.active && state.incomingTrade) {
+    return new Set([state.playerId, state.incomingTrade.fromId].filter(Boolean));
+  }
+  if (state.tradeMapPick?.active && state.tradeDraft?.targetId) {
+    return new Set([state.playerId, state.tradeDraft.targetId].filter(Boolean));
+  }
+  return null;
+}
+
+function isOwnerDimmed(ownerId) {
+  if (state.highlightedPlayerId) return ownerId !== state.highlightedPlayerId;
+  const focus = getTradeFocusIds();
+  return Boolean(focus && !focus.has(ownerId));
+}
+
 function shopOpacity(ownerId) {
-  return state.highlightedPlayerId && ownerId !== state.highlightedPlayerId ? .48 : 1;
+  return isOwnerDimmed(ownerId) ? .44 : 1;
 }
 
 function drawMergedChainFoundations(chains, ownedMap, placedShops) {
@@ -1064,6 +1089,7 @@ function drawFrame(now) {
   const linkedOwnerId = linkedShopId ? ownedMap.get(hoverId)?.playerId : null;
 
   const draftFocusActive = game?.phase === "building-draft" && !game.buildingConfirmed && !tradeMapPickActive && draftSet.size > 0;
+  const tradeFocusIds = !highlightedPlayerId ? getTradeFocusIds() : null;
 
   const draftTheme = resolveDraftTheme();
 
@@ -1078,6 +1104,8 @@ function drawFrame(now) {
     const isHover = hoverId === m.id;
     const isLocated = state.locatedLotId === m.id;
     const isUnselectedCandidate = isCandidate && !isKept && !game?.buildingConfirmed;
+    const isTradeFocusOwner = Boolean(tradeFocusIds && owner && tradeFocusIds.has(owner.playerId));
+    const isTradeDimmedOwner = Boolean(tradeFocusIds && owner && !tradeFocusIds.has(owner.playerId) && !isHover && !isLocated);
     const backgroundOwner = draftFocusActive && owner && owner.playerId !== state.playerId &&
       owner.playerId !== highlightedPlayerId && !isHover && !isLocated;
 
@@ -1101,12 +1129,13 @@ function drawFrame(now) {
       } else if (isBuildable) {
         drawLotGlaze(x, y, BUILD_GLAZE, .64, .24);
       } else if (palette) {
-        drawLotGlaze(x, y, palette, .76, backgroundOwner ? .12 : .18);
-      } else if (draftFocusActive) {
-        // Soft creamy veil to gently recede non-candidate empty lots during deed draft (clean, never muddy).
+        const tintAlpha = isTradeFocusOwner ? .25 : isTradeDimmedOwner ? .10 : backgroundOwner ? .12 : .18;
+        drawLotGlaze(x, y, palette, .76, tintAlpha);
+      } else if (draftFocusActive || tradeFocusIds) {
+        // Soft creamy veil to gently recede non-focus empty lots during deed draft or trade map inspection.
         ctx.save();
         rrOn(ctx, x + 2, y + 2, TILE_W - 4, TILE_H - TILE_LIP - 3, 11);
-        ctx.fillStyle = "rgba(255, 252, 244, 0.34)";
+        ctx.fillStyle = tradeFocusIds ? "rgba(255, 252, 244, 0.36)" : "rgba(255, 252, 244, 0.34)";
         ctx.fill();
         ctx.restore();
       }
@@ -1121,11 +1150,12 @@ function drawFrame(now) {
       const color = palette?.hex || "#D98977";
       ctx.save();
       if (highlightedPlayerId && owner.playerId !== highlightedPlayerId) ctx.globalAlpha = .55;
+      else if (isTradeDimmedOwner) ctx.globalAlpha = .42;
       else if (backgroundOwner) ctx.globalAlpha = .78;
       drawTerritoryFlag(ctx, x, y, color);
       rrOn(ctx, x + 1.5, y + 1.5, m.w - 3, m.h - TILE_LIP - 2, 10);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = isTradeFocusOwner ? 3 : 2.6;
       ctx.stroke();
       ctx.restore();
     }
@@ -1175,10 +1205,12 @@ function drawFrame(now) {
       ctx.font = LOT_FONT;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      if (isUnselectedCandidate || isKept) {
+      if (isUnselectedCandidate || isKept || isTradeFocusOwner) {
         ctx.fillStyle = "#3B2209";
-      } else if (draftFocusActive && !owner) {
+      } else if ((draftFocusActive || tradeFocusIds) && !owner) {
         ctx.fillStyle = "rgba(95, 72, 50, 0.44)";
+      } else if (isTradeDimmedOwner) {
+        ctx.fillStyle = "rgba(95, 72, 50, 0.50)";
       } else {
         ctx.fillStyle = owner ? "#4D3620" : "#5F4832";
       }
@@ -1735,7 +1767,7 @@ export function locateLotOnBoard(lotId) {
   }
   locateTimer = setTimeout(() => {
     state.locatedLotId = null;
-  }, 1500);
+  }, 2200);
 }
 
 export function previewDragAt(clientX, clientY, shopId) {
@@ -1958,6 +1990,8 @@ export function initBoardStructure(cbs = {}) {
   celebrationRail.setAttribute("role", "status");
   viewportEl.append(controls, celebrationRail);
   collapsedDock = document.querySelector("#rightDock .dock-collapsed");
+  incomingTradePeekBarEl = document.querySelector("#incomingTradePeekBar");
+  tradeMapPickBarEl = document.querySelector("#tradeMapPickBar");
   ctx = canvas.getContext("2d", { alpha: false });
   ctx.save();
   ctx.font = '900 13px "PingFang SC", -apple-system, sans-serif';

@@ -1,5 +1,5 @@
-import { LOTS_BY_ID, PLAYER_PALETTE, SHOP_BY_ID, TRADE_CASH_LIMIT } from "/shared/constants.js";
-import { calculateIncomeRows, formatMoney, tradeSideText } from "/shared/rules.js";
+import { LOT_NEIGHBORS, LOTS_BY_ID, PLAYER_PALETTE, SHOP_BY_ID, TRADE_CASH_LIMIT } from "/shared/constants.js";
+import { calculateIncomeRows, formatMoney, getShopComponentIds, tradeSideText } from "/shared/rules.js";
 import {
   escapeHtml,
   getPlayerById,
@@ -12,6 +12,8 @@ import {
 
 const tradeModalEl = document.querySelector("#tradeModal");
 const tradeTitleEl = document.querySelector("#tradeTitle");
+const tradeCountdownEl = document.querySelector("#tradeCountdown");
+const tradeMapPickCountdownEl = document.querySelector("#tradeMapPickCountdown");
 const tradeBodyEl = document.querySelector("#tradeBody");
 const tradeFooterEl = document.querySelector("#tradeFooter");
 const tradeSummaryBarEl = document.querySelector("#tradeSummaryBar");
@@ -35,6 +37,58 @@ let composerAssetKey;
 let respondingToTrade = null;
 let waitingTradeId = null;
 let activeTradeTab = "offer"; // "offer" | "request"
+let counterClock = null;
+let counterTimer = null;
+
+function stopCounterTimer() {
+  clearInterval(counterTimer);
+  counterTimer = null;
+}
+
+function renderCountdownBadge(el, secs, prefix = "") {
+  if (!el) return;
+  if (secs === null) {
+    el.hidden = true;
+    el.classList.remove("is-urgent");
+    return;
+  }
+  el.textContent = `${prefix}${secs}s`;
+  el.classList.toggle("is-urgent", secs <= 15);
+  el.hidden = false;
+}
+
+export function updateCounterCountdownUI() {
+  const counterId = !state.incomingTrade && !waitingTradeId ? state.tradeDraft.previousTradeId : null;
+  const modalOpen = tradeModalEl.getAttribute("aria-hidden") === "false";
+  const pickOpen = Boolean(state.tradeMapPick?.active);
+  const active = Boolean(counterId && counterClock?.tradeId === counterId && (modalOpen || pickOpen));
+  if (!active) {
+    renderCountdownBadge(tradeCountdownEl, null);
+    renderCountdownBadge(tradeMapPickCountdownEl, null);
+    stopCounterTimer();
+    return;
+  }
+  const remainingMs = Math.max(0, counterClock.deadlineMs - Date.now());
+  const secs = Math.ceil(remainingMs / 1000);
+  renderCountdownBadge(tradeCountdownEl, modalOpen ? secs : null, "还价 ");
+  renderCountdownBadge(tradeMapPickCountdownEl, pickOpen ? secs : null, "");
+  if (remainingMs <= 0) {
+    stopCounterTimer();
+  } else if (!counterTimer) {
+    counterTimer = setInterval(updateCounterCountdownUI, 250);
+  }
+}
+
+export function syncTradeCounterClock(game) {
+  const id = game?.activeCounterTradeId || null;
+  const remainingMs = Number(game?.activeCounterRemainingMs);
+  if (id && Number.isFinite(remainingMs) && remainingMs > 0) {
+    counterClock = { tradeId: id, deadlineMs: Date.now() + remainingMs };
+  } else if (!id) {
+    counterClock = null;
+  }
+  updateCounterCountdownUI();
+}
 
 export function initTradeModal(callbacks) {
   activeCallbacks = callbacks;
@@ -102,8 +156,10 @@ export function refreshTradeComposerIfOpen() {
   if (state.tradeDraft.previousTradeId && submittingDraft !== state.tradeDraft
       && state.game?.activeCounterTradeId !== state.tradeDraft.previousTradeId) {
     closeTradeModal({ cancelCounter: false });
+    activeCallbacks.onCounterExpired?.();
     return;
   }
+  updateCounterCountdownUI();
   const target = getPlayerById(state.tradeDraft.targetId);
   const self = getSelfPlayer();
   const nextKey = JSON.stringify([
@@ -146,6 +202,7 @@ export function closeTradeModal({ cancelCounter = true, resumeComposer = true } 
     activeTradeTab = savedComposer.tab;
     resumeTradeComposer();
   }
+  updateCounterCountdownUI();
 }
 
 function getOtherPlayers() {
@@ -184,9 +241,119 @@ function countSideItems(side) {
   return (side.lots?.length || 0) + shopCount + (side.cash > 0 ? 1 : 0);
 }
 
+function getEmptyComponent(deeds, placedShops, playerId, startLotId) {
+  if (deeds.get(startLotId) !== playerId || placedShops[startLotId]) return [];
+  const seen = new Set([startLotId]);
+  const queue = [startLotId];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const next of LOT_NEIGHBORS.get(cur) || []) {
+      if (seen.has(next)) continue;
+      if (deeds.get(next) === playerId && !placedShops[next]) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+function tradeClusterHintsHtml(offer, request, otherId, originalDeeds, projectedDeeds, originalShops, projectedShops) {
+  const otherName = getPlayerById(otherId)?.name || "对方";
+  const transfers = [
+    ...(offer.lots || []).map((id) => ({ id: Number(id), fromId: state.playerId, toId: otherId })),
+    ...(request.lots || []).map((id) => ({ id: Number(id), fromId: otherId, toId: state.playerId })),
+  ].filter(({ id, fromId }) => originalDeeds.get(id) === fromId && !originalShops[id]);
+
+  if (!transfers.length) return "";
+
+  const hints = [];
+  const seenGainClusters = new Set();
+  const seenShopSynergies = new Set();
+  const seenLossClusters = new Set();
+
+  for (const { id, toId } of transfers) {
+    const toLabel = toId === state.playerId ? "我方" : otherName;
+    const isSelfGain = toId === state.playerId;
+    const districtName = LOTS_BY_ID.get(id)?.districtName || "";
+
+    for (const nid of LOT_NEIGHBORS.get(id) || []) {
+      const adjShop = projectedShops[nid];
+      if (!adjShop || adjShop.ownerId !== toId) continue;
+      const shopInfo = SHOP_BY_ID[adjShop.id];
+      const maxSize = shopInfo?.size || adjShop.size || 3;
+      const curSize = getShopComponentIds(projectedShops, nid).length;
+      if (curSize >= maxSize) continue;
+      const key = `${toId}:${adjShop.id}:${id}`;
+      if (seenShopSynergies.has(key)) continue;
+      seenShopSynergies.add(key);
+      const shopName = shopInfo?.name || adjShop.name || "商铺";
+      hints.push({
+        tone: isSelfGain ? "gain" : "warn",
+        text: `${toLabel}得 #${id} → 紧邻${shopName}(${curSize}/${maxSize})，可扩建`,
+      });
+      break;
+    }
+
+    const comp = getEmptyComponent(projectedDeeds, projectedShops, toId, id);
+    if (comp.length >= 2) {
+      const compKey = `${toId}:${comp.join(",")}`;
+      if (!seenGainClusters.has(compKey)) {
+        seenGainClusters.add(compKey);
+        const gainedInComp = transfers
+          .filter((t) => t.toId === toId && comp.includes(t.id))
+          .map((t) => `#${t.id}`)
+          .join("、");
+        hints.push({
+          tone: isSelfGain ? "gain" : "warn",
+          text: `${toLabel}得 ${gainedInComp} → ${districtName}形成 ${comp.length} 连空地`,
+        });
+      }
+    }
+  }
+
+  for (const { id, fromId } of transfers) {
+    const beforeComp = getEmptyComponent(originalDeeds, originalShops, fromId, id);
+    if (beforeComp.length < 2) continue;
+    const compKey = `${fromId}:${beforeComp.join(",")}`;
+    if (seenLossClusters.has(compKey)) continue;
+    seenLossClusters.add(compKey);
+    const remainingIds = beforeComp.filter((lotId) => projectedDeeds.get(lotId) === fromId && !projectedShops[lotId]);
+    let maxAfter = 0;
+    for (const remId of remainingIds) {
+      const remComp = getEmptyComponent(projectedDeeds, projectedShops, fromId, remId);
+      if (remComp.length > maxAfter) maxAfter = remComp.length;
+    }
+    if (maxAfter < beforeComp.length) {
+      const fromLabel = fromId === state.playerId ? "我方" : otherName;
+      const districtName = LOTS_BY_ID.get(id)?.districtName || "";
+      const lostInComp = transfers
+        .filter((t) => t.fromId === fromId && beforeComp.includes(t.id))
+        .map((t) => `#${t.id}`)
+        .join("、");
+      hints.push({
+        tone: fromId === state.playerId ? "loss" : "flat",
+        text: `${fromLabel}出 ${lostInComp} → ${districtName}空地连片 ${beforeComp.length} → ${maxAfter}`,
+      });
+    }
+  }
+
+  if (!hints.length) {
+    hints.push({ tone: "flat", text: "本次空地均为孤地（暂无连片变化）" });
+  }
+
+  return `
+    <div class="trade-cluster-hints">
+      <strong>空地连片提示</strong>
+      ${hints.slice(0, 3).map(({ tone, text }) => `<span class="trade-income-${tone}">${escapeHtml(text)}</span>`).join("")}
+    </div>
+  `;
+}
+
 function tradeIncomeHtml(offer, request, otherId) {
   const original = state.game?.placedShops || {};
-  const deeds = new Map((state.game?.publicLots || []).map(({ lotId, playerId }) => [Number(lotId), playerId]));
+  const originalDeeds = new Map((state.game?.publicLots || []).map(({ lotId, playerId }) => [Number(lotId), playerId]));
+  const deeds = new Map(originalDeeds);
   const projected = { ...original };
   for (const [side, fromId, toId] of [[offer, state.playerId, otherId], [request, otherId, state.playerId]]) {
     for (const lotId of side.lots || []) {
@@ -206,7 +373,8 @@ function tradeIncomeHtml(offer, request, otherId) {
     const tone = delta > 0 ? "gain" : delta < 0 ? "loss" : "flat";
     return `<span class="trade-income-${tone}">${label} ¥${formatMoney(start)} → ¥${formatMoney(end)}${change}</span>`;
   });
-  return `<div class="trade-income"><strong>成交后预计年收入</strong><div>${lines.join("")}</div></div>`;
+  const clusterHints = tradeClusterHintsHtml(offer, request, otherId, originalDeeds, deeds, original, projected);
+  return `<div class="trade-income"><strong>成交后预计年收入</strong><div>${lines.join("")}</div>${clusterHints}</div>`;
 }
 
 function counterHistoryHtml({ counterRound, history } = {}) {
@@ -272,11 +440,16 @@ export function openTradeComposerFromCounter(proposal) {
     requestShops: { ...proposal.offer.shops },
     requestCash: proposal.offer.cash,
   };
+  if (!counterClock || counterClock.tradeId !== proposal.id) {
+    const rem = Number(state.game?.activeCounterRemainingMs);
+    counterClock = { tradeId: proposal.id, deadlineMs: Date.now() + (rem > 0 ? rem : 60_000) };
+  }
   resumeTradeComposer();
 }
 
 export function suspendTradeComposer() {
   tradeModalEl.setAttribute("aria-hidden", "true");
+  updateCounterCountdownUI();
 }
 
 export function resumeTradeComposer() {
@@ -285,6 +458,7 @@ export function resumeTradeComposer() {
   composerAssetKey = undefined;
   tradeModalEl.setAttribute("aria-hidden", "false");
   refreshTradeComposerIfOpen();
+  updateCounterCountdownUI();
 }
 
 function clampDraftToAssets(selfPlayer, targetPlayer, selfCash, targetCash) {
@@ -669,12 +843,17 @@ async function submitComposerTrade() {
   closeTradeModal({ cancelCounter: false, resumeComposer: false });
 }
 
-function incomingSideHtml(side) {
+function incomingSideHtml(side, { clickableLots = false } = {}) {
   const parts = [];
   if (side.cash > 0) parts.push(`<span class="incoming-pill is-cash">现金 ¥${formatMoney(side.cash)}</span>`);
   for (const id of side.lots || []) {
     const shop = state.game?.placedShops?.[id];
-    parts.push(`<span class="incoming-pill">地块 #${id}${shop ? `·${escapeHtml(shop.name)}` : ""}</span>`);
+    const label = `地块 #${id}${shop ? `·${escapeHtml(shop.name)}` : ""}`;
+    if (clickableLots) {
+      parts.push(`<button type="button" class="incoming-pill is-lot-link" data-locate-lot="${id}" title="在地图上定位该地块">${label}</button>`);
+    } else {
+      parts.push(`<span class="incoming-pill">${label}</span>`);
+    }
   }
   for (const [shopId, count] of Object.entries(side.shops || {})) {
     const shopInfo = SHOP_BY_ID[shopId];
@@ -720,6 +899,7 @@ function openWaitingTradeModal(proposal) {
     }
   });
   tradeModalEl.setAttribute("aria-hidden", "false");
+  updateCounterCountdownUI();
 }
 
 export function openIncomingTradeModal(proposal) {
@@ -729,6 +909,7 @@ export function openIncomingTradeModal(proposal) {
   setIncomingTradePeek(false);
   if (restoring) {
     tradeModalEl.setAttribute("aria-hidden", "false");
+    updateCounterCountdownUI();
     return;
   }
   tradeBodyEl.classList.remove("is-composer");
@@ -740,15 +921,15 @@ export function openIncomingTradeModal(proposal) {
     ${counterHistoryHtml(proposal)}
     <div id="incomingTradeIncome">${tradeIncomeHtml(proposal.request, proposal.offer, proposal.fromId)}</div>
     ${proposal.note ? `<p class="trade-counter-note">${escapeHtml(proposal.note)}</p>` : ""}
-    <p class="ledger-note">请核对双方筹码，同意后将立即完成资产交割：</p>
+    <p class="ledger-note">请核对双方筹码（点地块号可定位查看），同意后将立即交割：</p>
     <div class="incoming-trade-box">
       <div class="incoming-col is-gain">
         <div class="trade-side-head"><span>${escapeHtml(proposal.fromName)} 给你</span></div>
-        ${incomingSideHtml(proposal.offer)}
+        ${incomingSideHtml(proposal.offer, { clickableLots: true })}
       </div>
       <div class="incoming-col is-give">
         <div class="trade-side-head"><span>你需要给出</span></div>
-        ${incomingSideHtml(proposal.request)}
+        ${incomingSideHtml(proposal.request, { clickableLots: true })}
       </div>
     </div>
     <p class="inline-error" id="incomingTradeError" role="status" hidden></p>
@@ -761,6 +942,13 @@ export function openIncomingTradeModal(proposal) {
   `;
 
   tradeBodyEl.querySelector("[data-incoming-trade-peek]").addEventListener("click", peekIncomingTrade);
+  tradeBodyEl.querySelectorAll("[data-locate-lot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lotId = Number(btn.dataset.locateLot);
+      peekIncomingTrade();
+      activeCallbacks.onLocateLot?.(lotId);
+    });
+  });
   const buttons = tradeBodyEl.querySelectorAll("[data-trade-response]");
   buttons.forEach((button) => button.addEventListener("click", async () => {
     buttons.forEach((action) => { action.disabled = true; });
@@ -785,4 +973,5 @@ export function openIncomingTradeModal(proposal) {
   }));
 
   tradeModalEl.setAttribute("aria-hidden", "false");
+  updateCounterCountdownUI();
 }

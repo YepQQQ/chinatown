@@ -763,7 +763,9 @@ test("联机交易互斥，取消还价、撤回、超时或断线后可继续�
   }
 
   const draftingForC = nextEvent(c, "gameState");
-  assert.equal((await counter(b, first.id)).game.activeCounterTradeId, first.id);
+  const counterReply = await counter(b, first.id);
+  assert.equal(counterReply.game.activeCounterTradeId, first.id);
+  assert.ok(counterReply.game.activeCounterRemainingMs > 0 && counterReply.game.activeCounterRemainingMs <= COUNTER_DRAFT_TTL_MS);
   assert.deepEqual(new Set((await draftingForC)[0].game.busyTradePlayerIds), new Set([aId, bId]));
   assert.equal((await ack(a, "syncRoom")).game.outgoingPendingTrade, null);
   await assertTargetBusy(c, bId, "乙");
@@ -772,6 +774,7 @@ test("联机交易互斥，取消还价、撤回、超时或断线后可继续�
   const draftCancelled = nextEvent(c, "gameState");
   assert.ok((await ack(b, "cancelCounterDraft", { tradeId: first.id })).ok);
   assert.deepEqual((await draftCancelled)[0].game.busyTradePlayerIds, []);
+  assert.equal((await ack(b, "syncRoom")).game.activeCounterRemainingMs, 0);
   const { proposal: second } = await propose(c, bId);
   const settled = await ack(b, "respondTradeProposal", { tradeId: second.id, accepted: true });
   assert.ok(settled.ok);

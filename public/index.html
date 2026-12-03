@@ -272,15 +272,18 @@
                 </div>
               </div>
               <div class="trade-map-pick-bar" id="tradeMapPickBar" hidden>
-                <strong>点选棋盘上的交易地块</strong>
-                <span id="tradeMapPickCount" aria-live="polite"></span>
+                <div class="trade-map-pick-copy">
+                  <strong class="trade-map-pick-title">点选交易地块</strong>
+                  <span id="tradeMapPickCount" aria-live="polite"></span>
+                  <span class="trade-countdown" id="tradeMapPickCountdown" hidden></span>
+                </div>
                 <div class="trade-map-pick-actions">
-                  <button class="btn btn-mint btn-xs" id="finishTradeMapPick" type="button">完成选地，返回谈判</button>
                   <button class="btn btn-cream btn-xs" id="cancelTradeMapPick" type="button">取消</button>
+                  <button class="btn btn-mint btn-xs" id="finishTradeMapPick" type="button">完成选地</button>
                 </div>
               </div>
               <div class="trade-map-pick-bar incoming-trade-peek-bar" id="incomingTradePeekBar" hidden>
-                <strong id="incomingTradePeekSummary" aria-live="polite"></strong>
+                <button class="incoming-trade-peek-summary" id="incomingTradePeekSummary" type="button" aria-live="polite" title="点击展开或收起完整报价"></button>
                 <button class="btn btn-mint btn-xs" id="resumeIncomingTrade" type="button">返回处理交易</button>
               </div>
               <div class="table-toast" id="tableToast" aria-live="polite" hidden></div>
@@ -416,8 +419,9 @@
       <div class="modal-backdrop" id="tradeModal" aria-hidden="true">
         <section class="ledger-modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="tradeTitle">
           <header class="modal-head">
-            <div>
+            <div class="trade-modal-heading">
               <h3 id="tradeTitle">发起交易</h3>
+              <span class="trade-countdown" id="tradeCountdown" hidden></span>
             </div>
             <button class="btn btn-cream btn-xs" id="closeTradeButton" type="button">关闭</button>
           </header>
